@@ -1,0 +1,77 @@
+import os, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import numpy as np, pytest
+from PySide6.QtCore import Qt, QPoint, QPointF
+from PySide6.QtTest import QTest
+from holley.ui.main import start, KEYS
+from holley.project import Project
+from holley.recipe import Recipe, out_rate
+
+
+@pytest.fixture
+def ui(tmp_path):
+    app, w = start(["t"], tmp_path / "u.holley", audio=False); w.show(); w.activateWindow()
+    errs = []; w.error = lambda t, e: errs.append((t, str(e))); w.errs = errs
+    def wait(cond=lambda: True, secs=30):
+        t = time.time(); app.processEvents(); time.sleep(.12)
+        while time.time() - t < secs:
+            app.processEvents(); time.sleep(.004)
+            if not w.jobs and not w.t_aud.isActive() and cond(): app.processEvents(); return
+        raise AssertionError("timed out")
+    w.wait = wait; w.lib.demo(); wait(lambda: len(w.p.assets) == 7); yield w
+    w.close(); assert not errs, errs
+
+
+def pick(w, name):
+    a = next(a for a in w.p.assets.values() if name in a.name); w.select(a.id); w.wait(); return a
+
+
+def test_find_edit_undo_redo(ui):
+    a = pick(ui, "Organ"); ui.nav.setCurrentRow(1); ui.wave.find(); ui.wait(lambda: a.loop_state == "passed"); s = a.recipe.loop_start
+    ui.wave.gain.setValue(-3); ui.wait(); assert a.recipe.gain_db == -3 and a.loop_state == "passed"
+    ui.wave.rate.setCurrentIndex(ui.wave.rate.findData(32000)); ui.wave.rate.activated.emit(0); ui.wait(); assert a.recipe.rate == 32000 and abs(a.recipe.loop_start - s * 32000 / 44100) <= 1
+    ui.undo(); ui.undo(); ui.wait(); assert a.recipe.rate == 0 and a.recipe.gain_db == 0 and a.recipe.loop_start == s
+    ui.redo(); ui.wait(); assert a.recipe.gain_db == -3
+    ui.save(); assert Project.open(ui.p.folder).assets[a.id].recipe == a.recipe
+
+
+def test_drag_loop_marker_and_trim(ui):
+    a = pick(ui, "Organ"); ui.nav.setCurrentRow(1); ui.wave.find(); ui.wait(lambda: a.loop_state == "passed"); v = ui.wave.w; e = a.recipe.loop_end
+    p = QPoint(int(v._px(v.b)), 60); QTest.mousePress(v, Qt.LeftButton, pos=p); QTest.mouseMove(v, p - QPoint(40, 0)); QTest.mouseRelease(v, Qt.LeftButton, pos=p - QPoint(40, 0)); ui.wait()
+    assert a.recipe.loop_end < e and a.loop_state == "manual" and ui.wave.le.value() == a.recipe.loop_end
+    ui.wave.g.button(0).click(); ui.wait(); assert v.mode == "trim" and len(v.x) == a.frames; ui.wave._marked(5000, a.frames); ui.wait(); assert a.recipe.trim_start == 5000 and a.recipe.trim_end == 0
+
+
+def test_keyboard_toggle_releases_notes(ui):
+    pick(ui, "Organ"); e = ui.engine; r = ui.piano.rect_of(60).center().toPoint() + QPoint(0, 40); QTest.mousePress(ui.piano, Qt.LeftButton, pos=r); e.render(64); assert e.active == 1 and e.voices[0].note == 60
+    e.on(50, 100, "midi"); ui.b_keys.click(); [e.render(512) for _ in range(20)]; assert e.active == 1 and e.voices[0].note == 50 and ui.dock.isHidden() and "OFF" in ui.b_keys.text()
+    e.panic(); e.render(512); ui.lib.t.setFocus(); QTest.keyPress(ui.lib.t, Qt.Key_Z); e.render(64); assert e.active == 0
+    ui.save(); assert Project.open(ui.p.folder).settings["keyboard"] is False; ui.b_keys.click(); assert ui.dock.isVisible()
+
+
+def test_computer_keys(ui):
+    pick(ui, "Organ"); e = ui.engine; ui.lib.t.setFocus(); QTest.keyPress(ui.lib.t, Qt.Key_Q); e.render(64); assert e.active == 1 and e.voices[0].note == 60
+    QTest.keyRelease(ui.lib.t, Qt.Key_Q); [e.render(512) for _ in range(20)]; assert e.active == 0
+    ui.lib.q.setFocus(); QTest.keyClick(ui.lib.q, Qt.Key_Q); e.render(64); assert e.active == 0 and ui.lib.q.text() == "q"; ui.lib.q.clear()
+    ui.piano.setFocus(); QTest.keyPress(ui.piano, Qt.Key_Space); e.render(64); assert e.active == 1; QTest.keyRelease(ui.piano, Qt.Key_Space)
+
+
+def test_batch_map_delete(ui):
+    ui.lib.t.selectAll(); ui.lib.prep(); ui.wait(); ui.lib.batch_loops(); ui.wait(lambda: not ui.busy); st = {a.name: a.loop_state for a in ui.p.assets.values()}
+    assert st["Demo Organ C3"] == "passed" and st["Demo Kick"] == "none" and st["Demo Bass E1"] == "review"
+    ui.nav.setCurrentRow(2); ui.map.new(False); ui.wait(); assert len(ui.ins.zones) == 4; ui.engine.on(60); ui.engine.render(64); assert ui.engine.active == 1
+    ui.map.new(True); ui.wait(); assert len(ui.ins.zones) == 7
+    ui.map.t.selectRow(0); ui.map.hi.setValue(50); ui.wait(); assert ui.ins.zones[0].hi == 50 and "overlap" in ui.map.msg.text()
+    ui.map.delete(); ui.wait(); assert len(ui.p.instruments) == 1; ui.undo(); ui.wait(); assert len(ui.p.instruments) == 2
+
+
+def test_every_style_and_field(ui):
+    a = pick(ui, "Pad"); ui.nav.setCurrentRow(1)
+    for i in range(ui.wave.style_.count()):
+        ui.wave.style_.setCurrentIndex(i); ui.wave._style(i); ui.wait(); assert a.recipe.loop_style == ui.wave.style_.itemData(i)
+        for t in range(4): ui.targets.button(t).click(); ui.wait()
+    ui.wave._reset(); ui.wait(); assert a.recipe == Recipe(root=60, cents=a.recipe.cents)
+
+
+def test_import_errors_are_reported(ui, tmp_path):
+    (tmp_path / "bad.wav").write_bytes(b"RIFFxxxxWAVEjunk"); ui.lib.import_paths([str(tmp_path / "bad.wav")]); ui.wait(lambda: not ui.busy); assert "bad.wav" in ui.errs.pop()[1] and len(ui.p.assets) == 7

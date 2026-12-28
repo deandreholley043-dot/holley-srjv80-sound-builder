@@ -1,0 +1,53 @@
+# Status against the handoff specification
+
+Version 0.1.0, stage 1. "Tested" means an automated test covers it.
+
+## Functional requirements
+
+| ID | Status | Notes |
+| --- | --- | --- |
+| FR-01 Import | Done, tested | RIFF WAV and SFZ. SF2 and RF64 are not supported. |
+| FR-02 Pitch | Done, tested | YIN with long-lag refinement. Low-octave ambiguity is flagged, not auto-corrected. |
+| FR-03 Loops | Done, tested; codec check open | Checks run on the rendered audio. Encoded (DPCM) closure needs stage 3. |
+| FR-04 Mapping | Done, tested | Gaps and overlaps are reported. |
+| FR-05 Dual layer | Stage 2 | |
+| FR-06 Audition | Mostly done | A/B, morph and decoded-PCM targets arrive with stages 2 and 3. No scrubbing. |
+| FR-07 Drums | Basic | One sound per key, one-shot. No per-pad tuning or mute groups. |
+| FR-08 Storage | Done, tested | Relink exists in code but has no button yet. BIN library is stage 3. |
+| EQ, 27 effects, 8/12-bit, Curtis filters | Stage 2 | |
+| Morphing (two loop styles depend on it) | Stage 2 | |
+| Patch editor, native effects, hardware profiles | Stage 3 | |
+| ROM build, BIN, SYX | Stage 3 | The app has no BIN export and no MIDI output. |
+
+## Release gates
+
+| Gate | Status |
+| --- | --- |
+| G1 Ingest and analysis | Synthetic tests pass: 342 tones, C1-C7, at 32, 44.1 and 96 kHz. No recorded instruments tested. |
+| G2 Render and DSP | Resampler stopband better than 90 dB (tested). Effects not built. |
+| G3 Storage and ROM | WAV, SFZ and project parts tested. ROM not built. |
+| G4 Hardware | NOT TESTED on any synthesizer. |
+| G5 Cross-platform | Linux: built and self-tested on Ubuntu 24.04; Mint NOT TESTED. Windows and macOS: NOT BUILT until the GitHub workflow runs. GitHub tests on Windows Server 2025, not Windows 11. |
+| G6 Safe release | No hardware writes exist in this version. |
+
+macOS is planned as one DMG per CPU type, ad-hoc signed and not notarized. The Windows EXE is unsigned.
+
+## Conflicts and gaps in the specification
+
+| # | Conflict | Used so far | Needs a decision |
+| --- | --- | --- | --- |
+| 1 | PDF asks for a Windows installer plus ZIP and a Linux .deb; the build instructions ask for one file per system | One file per system | No |
+| 2 | Page 4 says not to add offline chorus, reverb or delay; the white paper (section 8) allows printing them | Nothing built | Before stage 2 |
+| 3 | EQ range is +/-18 dB, Q 0.1-10 on page 4 and +/-12 dB, Q 0.2-12 in the white paper | Nothing built | Before stage 2 (plan: the wider gain range) |
+| 4 | The spec refers to `Holley_SRJV_Interface.html` and `Holley_SRJV_Master_Plan.html`; neither is in the package | Navigation follows the PDF page list | Send them if they still matter |
+| 5 | The PDF file name says v1.4, its cover says 1.5 | Treated as the same document | No |
+| 6 | The SR-JV80-99 and SR-JV80-10 ROM images behind the spec's measurements are not in the package | | Useful for stage 3 decoder checks, if you have the right to use them |
+
+## Known limitations
+
+- The audio engine is Python with NumPy. 32 voices took about a third of the time available at a 512-frame buffer on
+  the build machine; slower PCs may need a larger buffer.
+- Sounds played far above their root can alias in the preview. Exports are not affected.
+- Sound-type detection is rule-based. Steady tones may be labelled "Lead / brass" instead of "Organ".
+- Smart Loop often marks decaying sounds (piano, plucked bass) "Needs review", because their level falls within any loop.
+- MIDI input was tested with simulated messages only, not a physical keyboard.

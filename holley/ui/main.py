@@ -1,0 +1,754 @@
+"""Main window, pages and the background-job plumbing."""
+from __future__ import annotations
+import copy, json, logging, os, platform, shutil, sys, tempfile, traceback, uuid
+from dataclasses import replace
+from pathlib import Path
+import numpy as np
+from PySide6.QtCore import (Qt, QObject, QRunnable, QThreadPool, QTimer, Signal, QSettings, QStandardPaths, QUrl, QEvent, QSignalBlocker)
+from PySide6.QtGui import QAction, QColor, QIcon, QDesktopServices, QKeySequence
+from PySide6.QtWidgets import *
+from .. import APP_NAME, __version__, DSP_VERSION, tones
+from ..analysis import KINDS, note_name, db, spectrum
+from ..engine import Engine, MidiIn, Sound
+from ..loopstyles import STYLES, ONESHOT
+from ..project import Project, ProjectError, Instrument, Zone, safe_name
+from ..recipe import Recipe, RATES, carry_loop, out_rate, publish_audio, rendered_frames
+from ..wavio import write_wav, quantize
+from . import theme
+from .theme import MINT, ERR, WARN, MUTED, TEXT
+from .widgets import WaveView, SeamView, SpectrumView, MapView, Piano
+
+log = logging.getLogger("holley")
+KEYS = {k: i for i, k in enumerate("ZSXDCVGBHNJM")} | {k: 12 + i for i, k in enumerate("Q2W3ER5T6Y7UI9O0P")}
+STATE = {"none": ("No loop", MUTED), "passed": ("Loop passed", MINT), "review": ("Needs review", WARN),
+         "manual": ("Set by hand", TEXT), "locked": ("Locked", MINT)}
+
+
+def label(t, name=None, wrap=False):
+    l = QLabel(t); l.setWordWrap(wrap)
+    if name: l.setObjectName(name)
+    return l
+def button(t, fn, primary=False, tip=""):
+    b = QPushButton(t); b.clicked.connect(lambda *_: fn()); b.setToolTip(tip)
+    if primary: b.setObjectName("primary")
+    return b
+def row(*w, stretch=True, space=8):
+    h = QHBoxLayout(); h.setSpacing(space); h.setContentsMargins(0, 0, 0, 0)
+    for x in w: h.addLayout(x) if isinstance(x, QLayout) else h.addWidget(x)
+    if stretch: h.addStretch(1)
+    return h
+def card(*items, space=8):
+    f = QFrame(); f.setObjectName("card"); v = QVBoxLayout(f); v.setContentsMargins(12, 10, 12, 12); v.setSpacing(space)
+    for x in items: v.addLayout(x) if isinstance(x, QLayout) else v.addWidget(x)
+    return f
+def table(cols, stretch=0):
+    t = QTableWidget(0, len(cols)); t.setHorizontalHeaderLabels(cols); t.verticalHeader().hide(); t.setShowGrid(False)
+    t.verticalHeader().setDefaultSectionSize(38); t.setSelectionBehavior(QAbstractItemView.SelectRows)
+    t.setEditTriggers(QAbstractItemView.NoEditTriggers); t.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel); h = t.horizontalHeader(); h.setHighlightSections(False); h.setFixedHeight(34)
+    h.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    for i in range(len(cols)): h.setSectionResizeMode(i, QHeaderView.Stretch if i == stretch else QHeaderView.ResizeToContents)
+    return t
+def cell(t, color=None, data=None):
+    i = QTableWidgetItem(str(t))
+    if color: i.setForeground(QColor(color))
+    if data is not None: i.setData(Qt.UserRole, data)
+    return i
+
+
+class NoteSpin(QSpinBox):
+    """Shows C4 instead of 60; accepts either."""
+    def __init__(self, v=60): super().__init__(); self.setRange(0, 127); self.setValue(v)
+    def textFromValue(self, v): return note_name(v)
+    def valueFromText(self, t):
+        from ..sfz import parse_key
+        try: return max(0, min(127, parse_key(t)))
+        except ValueError: return self.value()
+    def validate(self, t, p):
+        from PySide6.QtGui import QValidator
+        from ..sfz import parse_key
+        try: return (QValidator.Acceptable if 0 <= parse_key(t) <= 127 else QValidator.Intermediate, t, p)
+        except ValueError: return (QValidator.Intermediate if len(t) < 5 else QValidator.Invalid, t, p)
+
+
+class _Sig(QObject):
+    done = Signal(object); fail = Signal(object); step = Signal(int, int)
+
+
+class Job(QRunnable):
+    def __init__(self, fn): super().__init__(); self.setAutoDelete(False); self.fn, self.sig, self.cancel = fn, _Sig(), False
+    def progress(self, i, n): self.sig.step.emit(i, n); return not self.cancel
+    def run(self):
+        try: r = self.fn(self)
+        except Exception as e: log.error("%s", traceback.format_exc()); self.sig.fail.emit(e)
+        else: self.sig.done.emit(r)
+
+
+class Main(QMainWindow):
+    def __init__(self, project: Project, settings: QSettings, audio=True):
+        super().__init__(); self.st = settings; self.p = project; self.cur = None; self.ins = None
+        self.jobs, self.busy = set(), None; self.undo_, self.redo_ = [], []; self.engine = Engine(); self._rev = 0; self._octave = 48; self._keys = {}
+        self.midi_sig = _Sig(); self.midi = MidiIn(self.engine, lambda n, on: self.midi_sig.step.emit(n, on)); self.midi_sig.step.connect(lambda n, on: self.piano.hold(n, "midi", bool(on)))
+        self.setWindowTitle(APP_NAME); self.setWindowIcon(QIcon(str(Path(__file__).parents[1] / "assets" / "icon.png"))); self.setMinimumSize(1200, 660); self.resize(1280, 820); self.setAcceptDrops(True)
+        self._build(); self._shortcuts()
+        self.t_save = QTimer(self, singleShot=True, interval=700, timeout=self.save); self.t_aud = QTimer(self, singleShot=True, interval=90, timeout=self._load_audition)
+        self.t_ui = QTimer(self, interval=33, timeout=self._tick); self.t_ui.start()
+        self.engine.volume = float(self.st.value("volume", 70)) / 100
+        if audio:
+            self.start_audio()
+            name = self.st.value("midi", "")
+            if name:
+                try: self.midi.open(name)
+                except Exception as e: self.say(str(e), WARN)
+        QApplication.instance().installEventFilter(self); self.use_project(project)
+
+    # ---------------------------------------------------------------- layout
+    def _build(self):
+        root = QWidget(); root.setObjectName("page"); self.setCentralWidget(root); V = QVBoxLayout(root); V.setContentsMargins(14, 12, 14, 10); V.setSpacing(10)
+        self.l_proj = label("", "muted"); self.b_keys = QPushButton(); self.b_keys.setCheckable(True); self.b_keys.toggled.connect(self.set_keyboard); self.b_keys.setToolTip("Show or hide the playable keyboard (F8)")
+        self.b_undo = button("Undo", self.undo, tip="Ctrl+Z"); self.b_redo = button("Redo", self.redo, tip="Ctrl+Y"); self.b_file = QPushButton("Project"); m = QMenu(self.b_file); self.b_file.setMenu(m)
+        for t, f, k in (("New project…", self.new_project, "Ctrl+N"), ("Open project…", self.open_project, "Ctrl+O"), ("Save a copy as…", self.save_as, "Ctrl+Shift+S"), ("Show project folder", self.show_folder, None)):
+            a = QAction(t, self); a.triggered.connect(lambda *_, f=f: f()); m.addAction(a); self.addAction(a)
+            if k: a.setShortcut(QKeySequence(k))
+        V.addLayout(row(label("Holley SR-JV80 Sound Builder", "title"), self.l_proj, QWidget(), stretch=False)); top = V.itemAt(0).layout(); top.setStretch(2, 1)
+        for w in (self.b_undo, self.b_redo, self.b_file, self.b_keys): top.addWidget(w)
+        mid = QHBoxLayout(); mid.setSpacing(14); V.addLayout(mid, 1); self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setFixedWidth(190); self.nav.setAccessibleName("Pages"); mid.addWidget(self.nav)
+        self.stack = QStackedWidget(); mid.addWidget(self.stack, 1); self.lib, self.wave, self.map, self.sett = Library(self), WavePage(self), MapPage(self), SettingsPage(self)
+        for t, w in (("Sample library", self.lib), ("Wave & pitch analyzer", self.wave), ("Multisample mapping", self.map), ("Settings & QA", self.sett)):
+            self.nav.addItem(t); w.setObjectName("page"); self.stack.addWidget(w)
+        self.nav.currentRowChanged.connect(self._page)
+        # keyboard dock
+        self.dock = QFrame(); self.dock.setObjectName("card"); d = QVBoxLayout(self.dock); d.setContentsMargins(10, 8, 10, 8); d.setSpacing(6); self.targets = QButtonGroup(self); tb = []
+        for i, (k, t, tip) in enumerate((("original", "Original", "The untouched recording"), ("processed", "Processed", "With your edits and loop"),
+                                         ("final", "Final WAV", "Exactly what a 24-bit export contains"), ("instrument", "Instrument", "The mapped instrument, across the keyboard"))):
+            b = QPushButton(t); b.setCheckable(True); b.setToolTip(tip); b.key = k; self.targets.addButton(b, i); tb.append(b)
+        self.targets.button(1).setChecked(True); self.targets.idClicked.connect(lambda _: self.audition())
+        self.vel = QSlider(Qt.Horizontal, minimum=1, maximum=127, value=100); self.vel.setFixedWidth(76); self.vel.setAccessibleName("Velocity"); self.l_vel = label("Velocity 100", "muted"); self.l_vel.setFixedWidth(78); self.vel.valueChanged.connect(lambda v: self.l_vel.setText(f"Velocity {v}"))
+        self.vol = QSlider(Qt.Horizontal, minimum=0, maximum=100, value=int(self.st.value("volume", 70))); self.vol.setFixedWidth(76); self.vol.setAccessibleName("Volume"); self.vol.valueChanged.connect(self._volume)
+        self.c_match = QCheckBox("Match levels"); self.c_match.setToolTip("Play every target at the same loudness for a fair comparison"); self.c_match.toggled.connect(lambda _: self.audition())
+        self.b_sus = QPushButton("Sustain"); self.b_sus.setCheckable(True); self.b_sus.toggled.connect(self.engine.sustain); self.l_note = label("", "muted"); self.l_note.setMinimumWidth(90)
+        d.addLayout(row(label("Play", "muted"), *tb, QWidget(), self.l_note, self.l_vel, self.vel, label("Volume", "muted"), self.vol, self.c_match, self.b_sus, button("Stop", self.stop_notes, tip="Fade out all notes (Esc)"), button("Panic", self.panic, tip="Cut all sound at once"), stretch=False, space=7))
+        d.itemAt(0).layout().setStretch(5, 1); self.piano = Piano(); self.piano.note_on.connect(lambda n: self.play(n, "ui")); self.piano.note_off.connect(lambda n: self.engine.off(n, "ui"))
+        lo, hi = button("◀", lambda: self.piano.shift(-1), tip="Lower octave"), button("▶", lambda: self.piano.shift(1), tip="Higher octave")
+        for b, n in ((lo, "Lower octave"), (hi, "Higher octave")): b.setFixedSize(34, 104); b.setAccessibleName(n); b.setStyleSheet("padding:0")
+        d.addLayout(row(lo, self.piano, hi, stretch=False, space=5)); V.addWidget(self.dock)
+        self.bar = QProgressBar(); self.bar.setFixedWidth(150); self.bar.setTextVisible(False); self.bar.hide(); self.b_cancel = button("Cancel", self._cancel); self.b_cancel.hide()
+        self.l_status = label(""); self.l_audio = label("", "muted"); V.addLayout(row(self.l_status, self.bar, self.b_cancel, QWidget(), self.l_audio, stretch=False)); V.itemAt(V.count() - 1).layout().setStretch(3, 1)
+
+    def _shortcuts(self):
+        for k, f in (("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo), ("F8", self.b_keys.toggle), ("Escape", self.stop_notes), ("Ctrl+I", self.lib.import_files)):
+            a = QAction(self); a.setShortcut(QKeySequence(k)); a.triggered.connect(lambda *_, f=f: f()); self.addAction(a)
+
+    # ---------------------------------------------------------------- status and jobs
+    def say(self, t, col=MINT): self.l_status.setText(f"● {t}"); self.l_status.setStyleSheet(f"color:{col}"); log.info(t)
+    def error(self, title, e):
+        self.say(title, ERR); box = QMessageBox(QMessageBox.Warning, APP_NAME, title, parent=self); box.setInformativeText(str(e)); box.setAttribute(Qt.WA_DeleteOnClose); box.open()
+
+    def run(self, fn, done, title="", fail=None, exclusive=False):
+        """Run fn(job) on a worker. Exclusive jobs show progress and block each other."""
+        if exclusive and self.busy: self.say("Please wait for the current task to finish", WARN); return None
+        j = Job(fn); proj = self.p; self.jobs.add(j)
+        def end(ok, v):
+            self.jobs.discard(j)
+            if self.busy is j: self.busy = None; self.bar.hide(); self.b_cancel.hide(); self._enable()
+            if proj is not self.p: return
+            if ok: done(v)
+            elif fail: fail(v)
+            else: self.error(f"{title or 'That'} did not finish", v)
+        j.sig.done.connect(lambda v: end(True, v)); j.sig.fail.connect(lambda e: end(False, e))
+        if exclusive:
+            self.busy = j; self.bar.setRange(0, 0); self.bar.show(); self.b_cancel.show(); self.say(f"{title}…"); j.sig.step.connect(lambda i, n: (self.bar.setRange(0, n), self.bar.setValue(i))); self._enable()
+        QThreadPool.globalInstance().start(j); return j
+
+    def _cancel(self):
+        if self.busy: self.busy.cancel = True; self.say("Cancelling…", WARN)
+    def _enable(self):
+        b = self.busy is None; self.b_undo.setEnabled(b and bool(self.undo_)); self.b_redo.setEnabled(b and bool(self.redo_)); self.b_file.setEnabled(b); self.lib.enable(b); self.map.enable(b)
+
+    # ---------------------------------------------------------------- project
+    def use_project(self, p):
+        self.panic(); self.p = p; self.cur = self.ins = None; self.undo_.clear(); self.redo_.clear(); self.l_proj.setText(p.name); self.piano.clear()
+        self.ins = next(iter(p.instruments.values()), None); self.st.setValue("last_project", str(p.folder))
+        with QSignalBlocker(self.b_keys): self.b_keys.setChecked(bool(p.settings.get("keyboard", True)))
+        self._keyboard_ui(); self.refresh(); self._enable(); self.nav.setCurrentRow(0); ids = list(p.assets)
+        if ids: self.select(ids[0])
+        else: self.select(None)
+        miss = p.missing(); self.say(f"{len(miss)} original recordings are missing from the project folder" if miss else "Ready", WARN if miss else MINT)
+
+    def save(self):
+        try: self.p.save(); return True
+        except OSError as e: self.error("The project could not be saved", e); return False
+    def new_project(self):
+        f, _ = QFileDialog.getSaveFileName(self, "New project", str(self.p.folder.parent / "New Sounds.holley"), "Holley project (*.holley)")
+        if not f or not self.save(): return
+        try: self.use_project(Project.create(f if f.endswith(".holley") else f + ".holley"))
+        except (OSError, ProjectError) as e: self.error("The project could not be created", e)
+    def open_project(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Open the project.json inside a .holley folder", str(self.p.folder.parent), "Holley project (project.json)")
+        if not f or not self.save(): return
+        try: p = Project.open(Path(f).parent); p.snapshot(); self.use_project(p)
+        except (OSError, ProjectError) as e: self.error("The project could not be opened", e)
+    def save_as(self):
+        f, _ = QFileDialog.getSaveFileName(self, "Save a copy as", str(self.p.folder.parent / f"{self.p.name} copy.holley"), "Holley project (*.holley)")
+        if not f: return
+        self.run(lambda j: self.p.copy_to(f if f.endswith(".holley") else f + ".holley"), self.use_project, "Copying the project", exclusive=True)
+    def show_folder(self): QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.p.folder)))
+
+    # ---------------------------------------------------------------- editing with undo
+    def _state(self):
+        return ([(a, dict(a.__dict__, recipe=replace(a.recipe))) for a in self.p.assets.values()], copy.deepcopy(list(self.p.instruments.values())))
+    def checkpoint(self): self.undo_.append(self._state()); del self.undo_[:-100]; self.redo_.clear()
+    def changed(self, audio=True): self._rev += 1; self.t_save.start(); self._enable(); self.refresh(); (self.audition() if audio else None)
+    def _swap(self, src, dst):
+        if not src or self.busy: return
+        dst.append(self._state()); A, I = src.pop(); self.p.assets.clear(); self.p.instruments.clear()
+        for a, d in A: a.__dict__.update(d, recipe=replace(d["recipe"])); self.p.assets[a.id] = a
+        for i in I: self.p.instruments[i.id] = i
+        self.ins = self.p.instruments.get(self.ins.id if self.ins else "") or next(iter(self.p.instruments.values()), None)
+        self.changed(); self.select(self.cur.id if self.cur and self.cur.id in self.p.assets else next(iter(self.p.assets), None))
+    def undo(self): self._swap(self.undo_, self.redo_)
+    def redo(self): self._swap(self.redo_, self.undo_)
+
+    def edit(self, a, state=None, **k):
+        """Change recipe fields of one sound."""
+        new = replace(a.recipe, **k)
+        if new == a.recipe and (state is None or state == a.loop_state): return
+        self.checkpoint(); carry_loop(a.recipe, new, a.frames, a.rate)
+        if new.loop_style not in ONESHOT and not new.looped: new.loop_style = "oneshot"; state = state or "none"; self.say("The loop no longer fits, so it was removed", WARN)
+        a.recipe = new
+        if state: a.loop_state = state
+        self.changed(); self.wave.reload(True)
+
+    def refresh(self): self.lib.refill(); self.map.refill()
+    def select(self, aid):
+        self.cur = self.p.assets.get(aid) if aid else None; self.lib.show_detail(); self.wave.reload(); self._enable()
+        if self.cur and self.cur.recipe.pitched: self.piano.reveal(self.cur.recipe.root)
+        self.audition()
+    def _page(self, i):
+        self.stack.setCurrentIndex(i)
+        if i == 2 and self.ins and self.ins.zones: self.targets.button(3).setChecked(True); self.audition()
+        elif i in (0, 1) and self.targets.checkedId() == 3: self.targets.button(1).setChecked(True); self.audition()
+        if i == 3: self.sett.fill()
+
+    # ---------------------------------------------------------------- playing
+    def target(self): return self.targets.checkedButton().key
+    def audition(self): self.t_aud.start()
+
+    def _load_audition(self):
+        p, a, tgt, match, ins = self.p, self.cur, self.target(), self.c_match.isChecked(), copy.deepcopy(self.ins)
+        rev = self._aud = getattr(self, "_aud", 0) + 1; cur = replace(a.recipe) if a else None
+        rec = {k: replace(v.recipe) for k, v in p.assets.items()}
+        self.piano.root = a.recipe.root if a and a.recipe.pitched and tgt != "instrument" else None
+        self.piano.zones = {k for z in ins.zones for k in range(z.lo, z.hi + 1)} if tgt == "instrument" and ins else None; self.piano.update()
+
+        def make(a, r, tgt, drum=False):
+            rate = a.rate; style, s, e = "oneshot", 0, 0
+            if tgt == "original": y = p.original(a)
+            else:
+                y = p.processed(a, r); rate = out_rate(r, a.rate)
+                if tgt == "final":
+                    y, loop = publish_audio(y, r); y = quantize(y, 24)[0] / 2 ** 23
+                    if loop: style, (s, e) = ("sustain_release" if r.loop_style == "sustain_release" else "forward"), loop
+                else: style, s, e = r.loop_style, r.loop_start, r.loop_end
+                if style not in ONESHOT and e - s < 4: style = "oneshot"
+            g = 1.0
+            if match: g = min(8, .1 / max(1e-4, float(np.sqrt(np.mean(np.square(y))))))
+            return Sound.make(y, rate, r.root + r.cents / 100, style, s, e, track=r.pitched, gain=g, hold=drum)
+
+        def work(_):
+            if tgt == "instrument":
+                if not ins: return []
+                c = {}
+                return [(z.lo, z.hi, z.lovel, z.hivel, c.setdefault(z.asset, None) or c.update({z.asset: make(p.assets[z.asset], rec[z.asset], "processed", ins.drum)}) or c[z.asset]) for z in ins.zones]
+            return [(0, 127, 1, 127, make(a, cur, tgt))] if a else []
+        def done(z):
+            if rev == self._aud: self.engine.set_zones(z)
+        self.run(work, done, fail=lambda e: self.say(f"Cannot play this sound: {e}", ERR))
+
+    def play(self, n, src):
+        self.engine.on(n, self.vel.value(), src)
+        if not self.engine.stream: self.say(self.engine.error or "No audio output", WARN)
+    def stop_notes(self): self.engine.stop(); self._keys.clear(); self.b_sus.setChecked(False); self.piano.clear()
+    def panic(self): self.engine.panic(); self._keys.clear(); self.b_sus.setChecked(False); self.piano.clear()
+    def _volume(self, v): self.engine.volume = v / 100; self.st.setValue("volume", v)
+
+    def set_keyboard(self, on): self.p.settings["keyboard"] = bool(on); self._keyboard_ui(); self.t_save.start()
+    def _keyboard_ui(self):
+        on = self.b_keys.isChecked(); self.b_keys.setText(f"Keyboard: {'ON' if on else 'OFF'}"); self.dock.setVisible(on)
+        if not on:
+            for s in ("ui", "keys"): self.engine.release_source(s); self.piano.clear({"ui": "mouse"}.get(s, s))
+            self._keys.clear(); self.b_sus.setChecked(False)
+
+    def eventFilter(self, o, e):
+        t = e.type()
+        if t in (QEvent.KeyPress, QEvent.KeyRelease) and self.b_keys.isChecked() and not e.isAutoRepeat():
+            k = e.key(); c = chr(k) if 48 <= k <= 90 else ""
+            if t == QEvent.KeyRelease and k in self._keys:
+                n = self._keys.pop(k); self.engine.off(n, "keys"); self.piano.hold(n, "keys", False)
+            elif t == QEvent.KeyPress and c in KEYS and not (e.modifiers() & ~(Qt.ShiftModifier | Qt.KeypadModifier)) and self._typing_ok() and k not in self._keys:
+                n = self._octave + KEYS[c]
+                if n < 128: self._keys[k] = n; self.play(n, "keys"); self.piano.hold(n, "keys", True)
+                return True
+        elif t == QEvent.Wheel and isinstance(o, (QAbstractSpinBox, QComboBox)) and not o.hasFocus():
+            e.ignore(); return True             # scrolling a panel must not change values under the pointer
+        elif t == QEvent.ApplicationDeactivate and self._keys:
+            self.engine.release_source("keys"); self._keys.clear(); self.piano.clear("keys")
+        return super().eventFilter(o, e)
+
+    def _typing_ok(self):
+        f = QApplication.focusWidget()
+        return self.isActiveWindow() and not isinstance(f, (QLineEdit, QAbstractSpinBox, QPlainTextEdit, QComboBox)) and not QApplication.activePopupWidget()
+
+    def start_audio(self):
+        d = self.st.value("audio_device", ""); dev = next((i for i, n in Engine.devices() if n == d), None); ok = self.engine.start(dev, int(self.st.value("block", 512)))
+        if ok and d and dev is None: self.say("Your chosen audio device is not connected; using the default one", WARN)
+        self._aud_label(); return ok
+    def _aud_label(self): self.l_audio.setText(f"Audio {self.engine.rate / 1000:g} kHz" if self.engine.stream else "No audio output")
+
+    def _tick(self):
+        e = self.engine; txt = ""
+        if e.active: txt = f"{note_name(e.note)}  {db(e.peak):.0f} dB" if e.note >= 0 else ""
+        hot = e.clips != getattr(self, "_clips", 0); self._clips = e.clips
+        if hot: self._hot = 30
+        self._hot = max(0, getattr(self, "_hot", 0) - 1); self.l_note.setText(txt + ("  CLIPPING" if self._hot else "")); self.l_note.setStyleSheet(f"color:{ERR if self._hot else MUTED}")
+        if self.stack.currentIndex() == 1: self.wave.cursor(e.cursor if e.active and self.target() != "instrument" else -1)
+        if e.stream is None and e.error and self.l_audio.text() != "No audio output": self._aud_label()
+
+    # ---------------------------------------------------------------- window events
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls(): e.acceptProposedAction()
+    def dropEvent(self, e): self.lib.import_paths([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+    def closeEvent(self, e):
+        if self.busy: self.busy.cancel = True
+        if not self.save() and QMessageBox.question(self, APP_NAME, "The project could not be saved. Close anyway and lose recent changes?") != QMessageBox.Yes: e.ignore(); return
+        QApplication.instance().removeEventFilter(self); self.t_ui.stop(); self.engine.close(); self.midi.close(); QThreadPool.globalInstance().waitForDone(5000); e.accept()
+
+
+# ==================================================================== library
+class Library(QWidget):
+    COLS = ["", "Name", "Type", "Root", "Length", "Format", "Loop"]
+
+    def __init__(self, m):
+        super().__init__(); self.m = m; V = QVBoxLayout(self); V.setContentsMargins(0, 0, 0, 0); V.setSpacing(8)
+        self.b_imp = button("Import WAV or SFZ…", self.import_files, True, "Ctrl+I, or drop files on the window"); self.b_loop = button("Find loops", self.batch_loops, tip="Smart Loop for the selected sounds. Only loops that pass every check are applied.")
+        self.b_prep = button("Set to 32 kHz mono", self.prep, tip="Recommended SR-JV80 authoring format. Originals are not changed."); self.b_exp = button("Export WAV…", self.export); self.b_rem = button("Remove", self.remove, tip="Removes from the list; the original stays in the project folder")
+        V.addLayout(row(self.b_imp, self.b_loop, self.b_prep, self.b_exp, self.b_rem))
+        self.q = QLineEdit(); self.q.setPlaceholderText("Search name, category or note"); self.q.setClearButtonEnabled(True); self.q.textChanged.connect(self.refill)
+        self.f = QComboBox(); self.f.addItem("All sounds", ""); self.f.addItem("Favorites", "fav"); self.f.addItem("Needs review", "review"); [self.f.addItem(v, k) for k, v in KINDS.items()]; self.f.currentIndexChanged.connect(self.refill); h = row(self.q, self.f, stretch=False); h.setStretch(0, 1); V.addLayout(h)
+        self.t = table(self.COLS, 1); self.t.setSelectionMode(QAbstractItemView.ExtendedSelection); self.t.setAccessibleName("Sounds"); self.t.itemSelectionChanged.connect(self._sel); self.t.cellDoubleClicked.connect(lambda *_: m.nav.setCurrentRow(1)); self.t.cellClicked.connect(self._star)
+        self.empty = QWidget(); e = QVBoxLayout(self.empty); e.addStretch(1); l = label("No sounds yet", "h"); l.setAlignment(Qt.AlignCenter); e.addWidget(l); l = label("Import your own recordings, or drop WAV and SFZ files here.", "muted"); l.setAlignment(Qt.AlignCenter); e.addWidget(l)
+        r = QHBoxLayout(); r.addStretch(1); r.addWidget(button("Add demo sounds", self.demo, tip="Seven original synthetic sounds to try things out")); r.addStretch(1); e.addLayout(r); e.addStretch(1)
+        self.st = QStackedWidget(); self.st.addWidget(self.t); self.st.addWidget(self.empty); V.addWidget(self.st, 1)
+        self.name = QLineEdit(); self.name.editingFinished.connect(lambda: self._meta("name", self.name)); self.cat = QLineEdit(); self.cat.setPlaceholderText("For example LinnDrum, Strings, My synth"); self.cat.editingFinished.connect(lambda: self._meta("category", self.cat))
+        self.rights = QLineEdit(); self.rights.setPlaceholderText("For example: recorded by me, 2026"); self.rights.editingFinished.connect(lambda: self._meta("rights", self.rights)); self.info = label("", "muted", True); g = QGridLayout(); g.setHorizontalSpacing(8)
+        for i, (t, w) in enumerate((("Name", self.name), ("Category", self.cat), ("Source and rights", self.rights))): l = label(t, "muted"); l.setBuddy(w); g.addWidget(l, 0, i); g.addWidget(w, 1, i); w.setAccessibleName(t)
+        self.detail = card(g, self.info); V.addWidget(self.detail)
+
+    def enable(self, b):
+        n = len(self.ids()); self.b_imp.setEnabled(b)
+        for w in (self.b_loop, self.b_prep, self.b_exp, self.b_rem): w.setEnabled(b and n > 0)
+    def ids(self): return [self.t.item(i.row(), 1).data(Qt.UserRole) for i in self.t.selectionModel().selectedRows()] if self.m.p.assets else []
+
+    def refill(self, *_):
+        keep = set(self.ids()) or ({self.m.cur.id} if self.m.cur else set()); q, f = self.q.text().lower(), self.f.currentData(); A = []
+        for a in list(self.m.p.assets.values()):
+            r = a.recipe; root = note_name(r.root) if r.pitched else ""
+            if f == "fav" and not a.favorite or f == "review" and a.loop_state != "review" or f in KINDS and a.sound_kind != f: continue
+            if q and q not in f"{a.name} {a.category} {root} {KINDS[a.sound_kind]}".lower(): continue
+            A.append((a, root))
+        with QSignalBlocker(self.t):
+            pos = self.t.verticalScrollBar().value(); self.t.clearSelection(); self.t.setRowCount(len(A)); sm = self.t.selectionModel()
+            for i, (a, root) in enumerate(A):
+                r = a.recipe; s = STATE[a.loop_state] if a.loop_state != "none" or not r.looped else ("Loop", TEXT)
+                fmt = f"{a.rate / 1000:g} kHz, {a.bits}-bit {'mono' if a.channels == 1 else 'stereo' if a.channels == 2 else f'{a.channels} ch'}"
+                if r.rate or r.channels != "keep": fmt += f"  →  {out_rate(r, a.rate) / 1000:g} kHz{' mono' if a.channels > 1 and r.channels != 'keep' else ''}"
+                for c, it in enumerate((cell("★" if a.favorite else "☆", WARN if a.favorite else MUTED), cell(a.name, data=a.id), cell(KINDS[a.sound_kind], MUTED), cell(root or "Unpitched", None if root else MUTED), cell(f"{a.seconds:.2f} s", MUTED), cell(fmt, MUTED), cell(*s))): self.t.setItem(i, c, it)
+                if a.id in keep: sm.select(self.t.model().index(i, 0), sm.SelectionFlag.Select | sm.SelectionFlag.Rows)
+            self.t.verticalScrollBar().setValue(pos)
+        self.st.setCurrentIndex(0 if self.m.p.assets else 1); self.show_detail(); self.t.viewport().update()
+
+    def _sel(self):
+        ids = self.ids(); self.enable(self.m.busy is None)
+        if ids and (not self.m.cur or self.m.cur.id not in ids or len(ids) == 1 and self.m.cur.id != ids[0]): self.m.select(ids[-1])
+    def _star(self, r, c):
+        if c: return
+        a = self.m.p.assets[self.t.item(r, 1).data(Qt.UserRole)]; self.m.checkpoint(); a.favorite = not a.favorite; self.m.changed(False)
+    def _meta(self, k, w):
+        a = self.m.cur
+        if not a or getattr(a, k) == w.text().strip() or (k == "name" and not w.text().strip()): return
+        self.m.checkpoint(); setattr(a, k, w.text().strip()); self.m.changed(False)
+
+    def show_detail(self):
+        a = self.m.cur; self.detail.setVisible(bool(a))
+        if not a: return
+        for w, v in ((self.name, a.name), (self.cat, a.category), (self.rights, a.rights)):
+            if not w.hasFocus() or w.property("aid") != a.id: w.setText(v); w.setProperty("aid", a.id)
+        L, k = a.analysis["levels"], a.analysis["kind"]; bits = [f"{KINDS[k['kind']]} ({k['reason'].lower()})", f"peak {L['peak_db']:.1f} dB, average {L['rms_db']:.1f} dB", f"{a.frames:,} frames, {a.data_bytes / 1024:,.0f} KB"]
+        if L["clipped"]: bits.append(f"{L['clipped']} samples at full scale")
+        if L.get("stereo_correlation", 1) < 0: bits.append("left and right partly cancel in mono")
+        self.info.setText("   ·   ".join(bits + a.warnings))
+
+    # ---- actions
+    def import_files(self):
+        f, _ = QFileDialog.getOpenFileNames(self, "Import sounds", self.m.st.value("import_dir", str(Path.home())), "Sounds (*.wav *.sfz *.WAV *.SFZ)")
+        if f: self.m.st.setValue("import_dir", str(Path(f[0]).parent)); self.import_paths(f)
+    def import_paths(self, paths):
+        files = []
+        for p in map(Path, paths): files += sorted(q for q in p.rglob("*") if q.suffix.lower() == ".wav") if p.is_dir() else [p]
+        files = [f for f in files if f.suffix.lower() in (".wav", ".sfz")]
+        if not files: self.m.say("Only WAV and SFZ files can be imported", WARN); return
+        P = self.m.p; self.m.checkpoint(); before = set(P.assets)
+        def work(j):
+            have = {a.sha256 for a in P.assets.values()}; bad, dup = [], 0; ins = None; from ..project import sha256
+            for i, f in enumerate(files):
+                if not j.progress(i, len(files)): break
+                try:
+                    if f.suffix.lower() == ".sfz": ins, w = P.import_sfz(f); bad += w; continue
+                    h = sha256(f)
+                    if h in have: dup += 1; continue
+                    P.import_wav(f); have.add(h)
+                except (OSError, ValueError) as e: bad.append(f"{f.name}: {e}")
+            return bad, dup, ins
+        def done(r):
+            bad, dup, ins = r; new = [k for k in P.assets if k not in before]
+            if not new: self.m.undo_.pop()
+            if ins: self.m.ins = ins
+            self.m.changed(False)
+            if new: self.t.clearSelection(); self.m.select(new[0]); self.refill()
+            self.m.say(f"Imported {len(new)} sound{'s' * (len(new) != 1)}" + (f", skipped {dup} already in the project" if dup else ""), MINT if new else WARN)
+            if bad: self.m.error("Some items need your attention", "\n".join(bad[:12]) + (f"\n…and {len(bad) - 12} more" if len(bad) > 12 else ""))
+        self.m.run(work, done, "Importing", exclusive=True)
+
+    def demo(self):
+        d = Path(tempfile.mkdtemp(prefix="holley-demo-"))
+        for n, (x, _) in tones.demo().items(): write_wav(d / f"{n}.wav", x, 44100, 24)
+        self.import_paths([str(d)])
+
+    def batch_loops(self):
+        P = self.m.p; ids = [i for i in self.ids() if P.assets[i].loop_state != "locked"]; skipped = len(self.ids()) - len(ids)
+        if not ids: self.m.say("The selected loops are locked", WARN); return
+        rec = {i: replace(P.assets[i].recipe) for i in ids}
+        def work(j):
+            out = {}
+            for n, i in enumerate(ids):
+                if not j.progress(n, len(ids)): break
+                out[i] = (P.assets[i].sound_kind, P.find_loops(P.assets[i], rec[i]))
+            return out
+        def done(out):
+            self.m.checkpoint(); c = dict(passed=0, review=0, none=0)
+            for i, (kind, L) in out.items():
+                a = P.assets.get(i)
+                if not a or a.recipe != rec[i]: continue
+                if L and L[0].passed: apply_loop(a.recipe, L[0], out_rate(a.recipe, a.rate)); a.loop_state = "passed"
+                elif kind == "drum": a.recipe.loop_style = "oneshot"; a.loop_state = "none"
+                else: a.loop_state = "review"
+                c[a.loop_state] += 1
+            self.m.changed(); self.m.wave.reload(True)
+            self.m.say(f"{c['passed']} loops passed, {c['review']} need review, {c['none']} kept as one-shot" + (f", {skipped} locked" if skipped else ""), WARN if c["review"] else MINT)
+        self.m.run(work, done, "Finding loops", exclusive=True)
+
+    def prep(self):
+        P = self.m.p; self.m.checkpoint(); skip = []
+        for i in self.ids():
+            a = P.assets[i]; ch = "average"
+            if a.channels > 1 and a.analysis["levels"].get("stereo_correlation", 1) < 0: ch = a.recipe.channels; skip.append(a.name)
+            new = replace(a.recipe, rate=32000, channels=ch); carry_loop(a.recipe, new, a.frames, a.rate)
+            if new.loop_style not in ONESHOT and not new.looped: new.loop_style = "oneshot"
+            if a.loop_state == "passed" and new != a.recipe: a.loop_state = "review"      # frame positions moved
+            a.recipe = new
+        self.m.changed(); self.m.wave.reload(True)
+        if skip: self.m.say(f"Kept stereo because averaging would cancel: {', '.join(skip[:3])}. Choose left or right in the analyzer.", WARN)
+        else: self.m.say("Set to 32 kHz mono. Run Find loops again to recheck loops.")
+
+    def export(self):
+        d = ExportDialog(self.m)
+        if d.exec() != QDialog.Accepted: return
+        f = QFileDialog.getExistingDirectory(self, "Export WAV files to", self.m.st.value("export_dir", str(Path.home())))
+        if not f: return
+        self.m.st.setValue("export_dir", f); ids = self.ids(); P = self.m.p; bits, fmt, cut = d.choice()
+        def done(r):
+            c = [x["name"] for x in r if x["clipped_samples"]]
+            if c: self.m.error("Exported, but some files clip", "Lower the gain for: " + ", ".join(c[:10]))
+            else: self.m.say(f"Exported {len(r)} of {len(ids)} WAV files")
+        self.m.run(lambda j: P.export_wavs(ids, f, bits, fmt, cut, j.progress), done, "Exporting", exclusive=True)
+
+    def remove(self):
+        ids = set(self.ids()); P = self.m.p; used = {i.name for i in P.instruments.values() for z in i.zones if z.asset in ids}
+        if used and QMessageBox.question(self, APP_NAME, f"Also remove these sounds from {', '.join(sorted(used))}?") != QMessageBox.Yes: return
+        self.m.checkpoint()
+        for i in ids: P.assets.pop(i)
+        for i in P.instruments.values(): i.zones = [z for z in i.zones if z.asset not in ids]
+        self.m.cur = None; self.t.clearSelection(); self.m.changed(False); self.m.select(next(iter(P.assets), None)); self.refill(); self.m.say(f"Removed {len(ids)}. Undo brings them back.")
+
+
+class ExportDialog(QDialog):
+    def __init__(self, m, sfz=False):
+        super().__init__(m); self.setWindowTitle("Export settings"); V = QVBoxLayout(self); V.setSpacing(10); self.b = QComboBox()
+        for t, v in (("24-bit (recommended)", (24, "pcm")), ("16-bit", (16, "pcm")), ("32-bit float", (32, "float")), ("Same as each original", (0, "pcm")))[:2 if sfz else 4]: self.b.addItem(t, v)
+        self.c = QCheckBox("Cut audio after the loop end"); V.addLayout(row(label("Bit depth"), self.b)); V.addWidget(self.c)
+        V.addWidget(label("Loops are stored in the WAV. Ping-pong and reverse styles are written out as normal forward loops, so they play the same everywhere.", "muted", True)); ok = button("Continue", self.accept, True); ok.setDefault(True); V.addLayout(row(ok, button("Cancel", self.reject)))
+        self.setMinimumWidth(420)
+    def choice(self): return (*self.b.currentData(), self.c.isChecked())
+
+
+def apply_loop(r: Recipe, l, rate):
+    r.loop_start, r.loop_end, r.loop_style = l.start, l.end, l.style if l.style != "forward" else "forward"; r.crossfade_ms = round(l.crossfade / rate * 1000, 3)
+
+
+# ==================================================================== analyzer
+class WavePage(QWidget):
+    def __init__(self, m):
+        super().__init__(); self.m = m; self.view = "processed"; self.cands = []; self._load = 0; self.quiet = False
+        H = QHBoxLayout(self); H.setContentsMargins(0, 0, 0, 0); H.setSpacing(12); L = QVBoxLayout(); L.setSpacing(8); H.addLayout(L, 1)
+        self.name = label("No sound selected", "name"); self.g = QButtonGroup(self); vb = []
+        for i, t in enumerate(("Trim original", "Edited sound")): b = QPushButton(t); b.setCheckable(True); self.g.addButton(b, i); vb.append(b)
+        self.g.button(1).setChecked(True); self.g.idClicked.connect(self._view); self.b_loopview = button("Zoom to loop", self._zoomloop)
+        h = row(self.name, QWidget(), *vb, button("Zoom out", lambda: self.w.x is not None and self.w.zoom(1e9)), self.b_loopview, stretch=False); h.setStretch(1, 1); L.addLayout(h)
+        self.w = WaveView(); self.w.markers.connect(self._marked); self.w.dragging.connect(self._drag); L.addWidget(self.w, 3); self.seam, self.spec = SeamView(), SpectrumView(); s = QHBoxLayout(); s.setSpacing(8); s.addWidget(self.seam); s.addWidget(self.spec); L.addLayout(s, 2)
+        self.lv = label("", "muted", True); L.addWidget(self.lv)
+        side = QWidget(); S = QVBoxLayout(side); S.setContentsMargins(0, 0, 8, 0); S.setSpacing(10); sc = QScrollArea(); sc.setWidget(side); sc.setWidgetResizable(True); sc.setFixedWidth(376); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); H.addWidget(sc)
+        # loop
+        self.kind = QComboBox(); self.kind.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.kind.setMinimumContentsLength(12); self.kind.addItem("Detected", ""); [self.kind.addItem(v, k) for k, v in KINDS.items()]; self.kind.currentIndexChanged.connect(self._kind)
+        self.b_find = button("Find loops", self.find, True); self.ct = table(["Score", "Length", "Result"], 2); self.ct.setSelectionMode(QAbstractItemView.SingleSelection); self.ct.verticalHeader().setDefaultSectionSize(32); self.ct.setFixedHeight(134); self.ct.cellClicked.connect(self._use); self.ct.cellActivated.connect(self._use); self.ct.setAccessibleName("Loop suggestions"); self.ct.hide()
+        self.style_ = QComboBox(); [self.style_.addItem(v[0], k) or self.style_.setItemData(self.style_.count() - 1, v[1], Qt.ToolTipRole) for k, v in STYLES.items()]; self.style_.activated.connect(self._style); self.l_style = label("", "muted", True)
+        self.ls, self.le = QSpinBox(), QSpinBox(); self.l_ls, self.l_le = label("", "muted"), label("", "muted")
+        for q in (self.ls, self.le): q.setRange(0, 2 ** 31 - 1); q.setKeyboardTracking(False); q.setGroupSeparatorShown(True); q.valueChanged.connect(self._points)
+        self.xf = QDoubleSpinBox(maximum=500, decimals=1, singleStep=5, suffix=" ms", keyboardTracking=False); self.xf.valueChanged.connect(lambda v: self._set(crossfade_ms=v)); self.xc = QComboBox(); self.xc.addItem("Equal gain", "equal_gain"); self.xc.addItem("Equal power", "equal_power"); self.xc.activated.connect(lambda _: self._set(crossfade_curve=self.xc.currentData()))
+        self.lock = QCheckBox("Lock this loop"); self.lock.setToolTip("Batch loop finding will leave it alone"); self.lock.clicked.connect(self._lock); self.verdict = label("", None, True); self.lbox = QWidget(); g = QGridLayout(self.lbox); g.setContentsMargins(0, 0, 0, 0); g.setVerticalSpacing(7)
+        for i, (t, a, b) in enumerate((("Start frame", self.ls, self.l_ls), ("End frame", self.le, self.l_le), ("Crossfade", self.xf, self.xc))): g.addWidget(label(t, "muted"), i, 0); g.addWidget(a, i, 1); g.addWidget(b, i, 2); a.setAccessibleName(t)
+        h = row(self.kind, self.b_find, stretch=False); h.setStretch(0, 1); S.addWidget(card(label("Smart Loop", "h"), label("Sound type", "muted"), h, self.ct, self.style_, self.l_style, self.lbox, self.verdict, self.lock))
+        # pitch
+        self.det = label("", None, True); self.root = NoteSpin(); self.root.setKeyboardTracking(False); self.root.valueChanged.connect(lambda v: self._set(root=v)); self.cents = QDoubleSpinBox(minimum=-100, maximum=100, decimals=1, suffix=" cents", keyboardTracking=False); self.cents.valueChanged.connect(lambda v: self._set(cents=v))
+        self.pit = QCheckBox("This sound has a pitch"); self.pit.clicked.connect(lambda v: self._set(pitched=v)); self.b_det = button("Use detected", self._usedet); S.addWidget(card(label("Root and tuning", "h"), self.det, self.pit, row(self.root, self.cents, stretch=False), label("Cents show how far the recording sits above its root. Playback corrects for it.", "muted", True), self.b_det))
+        # edits
+        self.rate = QComboBox(); self.rate.addItem("Keep original", 0); [self.rate.addItem(f"{r / 1000:g} kHz" + (" (SR-JV80)" if r == 32000 else ""), r) for r in RATES]; self.rate.activated.connect(lambda _: self._set(rate=self.rate.currentData()))
+        self.ch = QComboBox(); [self.ch.addItem(t, k) for k, t in (("keep", "Keep"), ("average", "Mono: average"), ("left", "Mono: left"), ("right", "Mono: right"))]; self.ch.activated.connect(lambda _: self._set(channels=self.ch.currentData()))
+        D = lambda lo, hi, suf, key, st=1.0: self._spin(lo, hi, suf, key, st); self.gain = D(-60, 24, " dB", "gain_db", .5); self.fi = D(0, 5000, " ms", "fade_in_ms", 5); self.fo = D(0, 5000, " ms", "fade_out_ms", 5)
+        self.dc = QCheckBox("Remove DC offset"); self.dc.clicked.connect(lambda v: self._set(remove_dc=v)); self.inv = QCheckBox("Invert polarity"); self.inv.clicked.connect(lambda v: self._set(invert=v)); g = QGridLayout(); g.setVerticalSpacing(7); g.setColumnStretch(1, 1)
+        for i, (t, w) in enumerate((("Sample rate", self.rate), ("Channels", self.ch), ("Gain", self.gain), ("Fade in", self.fi), ("Fade out", self.fo))): g.addWidget(label(t, "muted"), i, 0); g.addWidget(w, i, 1); w.setAccessibleName(t)
+        S.addWidget(card(label("Edits", "h"), g, self.dc, self.inv, button("Reset all edits", self._reset))); S.addStretch(1); self.side = side
+
+    def _spin(self, lo, hi, suf, key, st):
+        s = QDoubleSpinBox(minimum=lo, maximum=hi, decimals=1, singleStep=st, suffix=suf, keyboardTracking=False); s.valueChanged.connect(lambda v: self._set(**{key: v})); return s
+    def _set(self, **k):
+        if not self.quiet and self.m.cur: self.m.edit(self.m.cur, **k)
+    def _reset(self):
+        a = self.m.cur; p = a.analysis["pitch"]; r = Recipe(root=p["midi"] or 60, cents=round(p["cents"] or 0, 1), pitched=p["pitched"]); self.m.edit(a, "none", **r.to_dict())
+    def _view(self, i): self.view = "processed" if i else "original"; self.reload()
+
+    def reload(self, keep=False):
+        a = self.m.cur; self.side.setEnabled(bool(a)); self._load += 1; k = self._load
+        if not keep: self.cands = []; self.ct.hide()
+        if not a: self.name.setText("No sound selected"); self.w.set_audio(None, 1); self.seam.set(None, 0, 0, 0); self.spec.set([]); self.lv.setText(""); self.det.setText(""); self.verdict.setText(""); return
+        self.name.setText(a.name); r = replace(a.recipe); p = a.analysis["pitch"]; self.quiet = True; rate = out_rate(r, a.rate)
+        self.kind.setItemText(0, f"Detected: {KINDS[a.analysis['kind']['kind']]}"); self.kind.setCurrentIndex(max(0, self.kind.findData(a.kind))); self.style_.setCurrentIndex(self.style_.findData(r.loop_style)); self.l_style.setText(STYLES[r.loop_style][1]); lk = a.loop_state == "locked"
+        n = rendered_frames(r, a.frames, a.rate); self.ls.setMaximum(n); self.le.setMaximum(n); self.ls.setValue(r.loop_start); self.le.setValue(r.loop_end); self.xf.setValue(r.crossfade_ms); self.xc.setCurrentIndex(self.xc.findData(r.crossfade_curve)); self._times(r.loop_start, r.loop_end, rate)
+        self.lbox.setVisible(r.loop_style not in ONESHOT); self.lock.setVisible(r.looped); self.lock.setChecked(lk); [w.setEnabled(not lk) for w in (self.lbox, self.style_, self.b_find, self.ct)]
+        self.root.setValue(r.root); self.cents.setValue(r.cents); self.pit.setChecked(r.pitched); self.root.setEnabled(r.pitched); self.cents.setEnabled(r.pitched); self.b_det.setEnabled(p["midi"] is not None)
+        if p["f0"]: self.det.setText(f"Detected {note_name(p['midi'])} {p['cents']:+.1f} cents, {p['f0']:.2f} Hz, {p['confidence'] * 100:.0f}% sure" + (". It could be an octave lower, so check by ear." if p["octave_warning"] else "" if p["pitched"] else ". Treated as unpitched."))
+        else: self.det.setText("No steady pitch detected")
+        i = self.rate.findData(r.rate)
+        if i < 0: self.rate.addItem(f"{r.rate / 1000:g} kHz", r.rate); i = self.rate.count() - 1
+        self.rate.setCurrentIndex(i); self.ch.setCurrentIndex(self.ch.findData(r.channels)); self.ch.setEnabled(a.channels > 1); self.gain.setValue(r.gain_db); self.fi.setValue(r.fade_in_ms); self.fo.setValue(r.fade_out_ms); self.dc.setChecked(r.remove_dc); self.inv.setChecked(r.invert); self.b_loopview.setEnabled(r.looped and self.view == "processed"); self.quiet = False
+        P, view = self.m.p, self.view
+        def work(_):
+            from ..analysis import levels
+            o = P.original(a); y = P.processed(a, r); return o, y, spectrum(o, a.rate), spectrum(y, rate), levels(y, rate), P.check_loop(a, r)
+        def done(v):
+            if k != self._load: return
+            o, y, so, sy, lv, chk = v; self.w.locked = lk and view == "processed"
+            if view == "original": self.w.set_audio(o, a.rate, keep); self.w.set_markers(r.trim_start, r.trim_end or len(o), "trim")
+            else: self.w.set_audio(y, rate, keep); self.w.set_markers(r.loop_start, r.loop_end, "loop" if r.looped else None)
+            if r.looped: b, lp = publish_audio(y, r); self.seam.set(b, *lp, rate / p["f0"] if p["f0"] and p["pitched"] else 0)
+            else: self.seam.set(None, 0, 0, 0)
+            self.spec.set([("Edited", MINT, *sy), ("Original", "#7FB4CC", *so)])
+            t = f"Edited: peak {lv['peak_db']:.1f} dB, true peak {lv['true_peak_db']:.1f} dB, average {lv['rms_db']:.1f} dB, DC {abs(lv['dc']) * 100:.2f}%, {len(y):,} frames ({len(y) / rate:.3f} s) at {rate / 1000:g} kHz, {'mono' if y.shape[1] == 1 else f'{y.shape[1]} channels'}"
+            over = lv["true_peak_db"] > -1; self.lv.setText(t + ("   Peak is above the −1 dB target; lower the gain." if over else "")); self.lv.setStyleSheet(f"color:{WARN if over else MUTED}"); self._verdict(chk)
+        self.m.run(work, done, fail=lambda e: (self.w.set_audio(None, 1), self.lv.setText(f"This sound could not be read: {e}"), self.lv.setStyleSheet(f"color:{ERR}")))
+
+    def _verdict(self, c):
+        if not c: self.verdict.setText(""); return
+        m = c.metrics; d = [f"seam step {m['jump'] * 100:.1f}%", f"level change {m['rms_db']:.2f} dB", f"tone change {m['spectral_db']:.1f} dB"]
+        if m["corr"] is not None: d.append(f"waveform match {m['corr'] * 100:.1f}%")
+        if m["cents"] is not None: d.append(f"pitch shift {m['cents']:+.1f} cents")
+        self.verdict.setText((f"Passes every check ({c.score:.0f}/100)" if c.passed else f"Check this loop ({c.score:.0f}/100): " + ", ".join(c.failures)) + "\n" + (s := ", ".join(d))[0].upper() + s[1:]); self.verdict.setStyleSheet(f"color:{MINT if c.passed else WARN}")
+    def _times(self, s, e, rate): self.l_ls.setText(f"{s / rate * 1000:,.1f} ms"); self.l_le.setText(f"{e / rate * 1000:,.1f} ms")
+    def _drag(self, s, e):
+        if self.view == "processed":
+            self.quiet = True; self.ls.setValue(s); self.le.setValue(e); self.quiet = False; self._times(s, e, self.w.rate)
+    def _marked(self, s, e):
+        a = self.m.cur
+        if self.view == "original": self.m.edit(a, trim_start=s, trim_end=0 if e >= a.frames else e)
+        else: self.m.edit(a, "manual", loop_start=s, loop_end=e)
+    def _points(self, *_):
+        if self.quiet or not self.m.cur: return
+        s, e = self.ls.value(), self.le.value()
+        if e - s < 4: self.m.say("The loop end must be at least 4 frames after the start", WARN); self.reload(True); return
+        self.m.edit(self.m.cur, "manual", loop_start=s, loop_end=e)
+    def _style(self, _):
+        a = self.m.cur; k = self.style_.currentData(); r = a.recipe; s, e = r.loop_start, r.loop_end
+        if k not in ONESHOT and e - s < 4: n = rendered_frames(r, a.frames, a.rate); s, e = n // 2, n
+        if k not in ONESHOT and e - s < 4: self.m.say("This sound is too short to loop", WARN); self.reload(True); return
+        x = {}
+        if k == "crossfade" and not r.crossfade_ms: x["crossfade_ms"] = 25.0
+        if k == "single_cycle" and a.analysis["pitch"]["f0"] and r.pitched: e = min(rendered_frames(r, a.frames, a.rate), s + max(4, round(out_rate(r, a.rate) / a.analysis["pitch"]["f0"])))
+        self.m.edit(a, "none" if k in ONESHOT else "manual", loop_style=k, loop_start=s, loop_end=e, **x)
+    def _lock(self, v): self.m.edit(self.m.cur, "locked" if v else "manual")
+    def _kind(self, _):
+        a = self.m.cur
+        if self.quiet or not a or a.kind == self.kind.currentData(): return
+        self.m.checkpoint(); a.kind = self.kind.currentData(); self.m.changed(False); self.reload(True)
+    def _usedet(self): p = self.m.cur.analysis["pitch"]; self.m.edit(self.m.cur, root=p["midi"], cents=round(p["cents"], 1), pitched=True)
+    def _zoomloop(self):
+        if self.w.x is not None and self.w.mode == "loop": self.w.show_range(self.w.a, self.w.b)
+
+    def find(self):
+        a, P = self.m.cur, self.m.p; rec = replace(a.recipe)
+        def done(L):
+            if self.m.cur is not a: return
+            self.cands = L; self.ct.setRowCount(len(L)); self.ct.setVisible(bool(L)); rate = out_rate(rec, a.rate)
+            for i, l in enumerate(L):
+                t = ("Passed" if l.passed else l.failures[0].capitalize()) + (" with crossfade" if l.crossfade else ""); self.ct.setItem(i, 0, cell(f"{l.score:.0f}")); self.ct.setItem(i, 1, cell(f"{(l.end - l.start) / rate * 1000:.0f} ms")); c = cell(t, MINT if l.passed else WARN); c.setToolTip(", ".join(l.failures) or "Every check passed"); self.ct.setItem(i, 2, c)
+            if not L: self.m.say("Drums stay one-shot. Choose another sound type to loop this anyway." if a.sound_kind == "drum" else "No usable loop found, so this stays a one-shot", WARN)
+            elif L[0].passed: self._use(0); self.m.say("Loop found and applied. Click another suggestion to compare.")
+            else: self.m.say("No loop passed every check. Click a suggestion to hear it, or keep a one-shot.", WARN)
+        self.m.run(lambda j: P.find_loops(a, rec), done, "Finding loops", exclusive=True)
+    def _use(self, i, *_):
+        a = self.m.cur; l = self.cands[i]; r = replace(a.recipe); apply_loop(r, l, out_rate(r, a.rate)); self.ct.selectRow(i); self.m.edit(a, "passed" if l.passed else "review", loop_start=r.loop_start, loop_end=r.loop_end, loop_style=r.loop_style, crossfade_ms=r.crossfade_ms)
+    def cursor(self, c):
+        t = self.m.target(); show = c >= 0 and (t == "original") == (self.view == "original")
+        if show and t == "final" and self.m.cur and self.m.cur.recipe.loop_style in ("pingpong", "reverse", "reverse_pingpong", "reverse_oneshot"): show = False
+        self.w.set_cursor(c if show else -1)
+
+
+# ==================================================================== mapping
+class MapPage(QWidget):
+    def __init__(self, m):
+        super().__init__(); self.m = m; self.quiet = False; V = QVBoxLayout(self); V.setContentsMargins(0, 0, 0, 0); V.setSpacing(8)
+        self.c = QComboBox(); self.c.setMinimumWidth(200); self.c.activated.connect(self._pick); self.name = QLineEdit(); self.name.setPlaceholderText("Instrument name"); self.name.setAccessibleName("Instrument name"); self.name.editingFinished.connect(self._rename)
+        self.b_new = button("New from selected sounds", lambda: self.new(False), True, "Uses the sounds selected in the library, split by root note"); self.b_drum = button("New drum kit", lambda: self.new(True), tip="Uses the sounds selected in the library, one per key"); self.b_del = button("Delete", self.delete); self.b_exp = button("Export SFZ…", self.export)
+        h = row(self.c, self.name, self.b_new, self.b_drum, self.b_del, self.b_exp, stretch=False); h.setStretch(1, 1); V.addLayout(h); self.v = MapView(); self.v.picked.connect(lambda i: self.t.selectRow(i)); V.addWidget(self.v, 2)
+        self.msg = label("", None, True); V.addWidget(self.msg); self.t = table(["Sound", "Low key", "High key", "Low velocity", "High velocity", "Root", "Loop"], 0); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.itemSelectionChanged.connect(self._sel); V.addWidget(self.t, 3)
+        self.lo, self.hi = NoteSpin(), NoteSpin(); self.lv, self.hv = QSpinBox(minimum=1, maximum=127), QSpinBox(minimum=1, maximum=127); self.b_z = button("Remove zone", self.rem); w = []
+        for q, k, t in ((self.lo, "lo", "Low key"), (self.hi, "hi", "High key"), (self.lv, "lovel", "Low velocity"), (self.hv, "hivel", "High velocity")): q.setKeyboardTracking(False); q.setMinimumWidth(66); q.setAccessibleName(t); q.valueChanged.connect(lambda v, k=k: self._set(k, v)); w += [label(t, "muted"), q]
+        self.b_add = button("Add selected sounds", self.add); self.ed = card(row(*w, self.b_z, self.b_add)); V.addWidget(self.ed)
+
+    def enable(self, b):
+        n = bool(self.m.lib.ids()); i = self.m.ins
+        self.b_new.setEnabled(b and n); self.b_drum.setEnabled(b and n); self.b_del.setEnabled(b and bool(i)); self.b_exp.setEnabled(b and bool(i and i.zones)); self.b_add.setEnabled(b and n and bool(i))
+    def refill(self):
+        P, I = self.m.p, self.m.ins; sel = max(0, self.t.currentRow()); self.quiet = True; self.c.clear(); [self.c.addItem(i.name, i.id) for i in P.instruments.values()]; self.c.setCurrentIndex(self.c.findData(I.id) if I else -1); self.name.setText(I.name if I else ""); self.name.setEnabled(bool(I)); self.c.setEnabled(bool(I)); Z = I.zones if I else []; self.t.setRowCount(len(Z)); rows = []
+        for i, z in enumerate(Z):
+            a = P.assets[z.asset]; r = a.recipe; root = z.lo if I.drum and not r.pitched else r.root; rows.append((z.lo, z.hi, z.lovel, z.hivel, root, a.name))
+            for c, v in enumerate((a.name, note_name(z.lo), note_name(z.hi), z.lovel, z.hivel, note_name(root), STYLES[r.loop_style][0])): self.t.setItem(i, c, cell(v))
+        sel = min(sel, len(Z) - 1); self.v.set(rows, sel); self.quiet = False
+        if sel >= 0: self.t.selectRow(sel)
+        self._fields(); pr = P.map_problems(I) if I else []
+        if not I: self.msg.setText("Select sounds in the Sample library, then choose New from selected sounds."); self.msg.setStyleSheet(f"color:{MUTED}")
+        else: self.msg.setText("Check the map: " + ". ".join(pr[:4]) if pr else "Every mapped key plays one sound." if Z else "This instrument has no zones yet."); self.msg.setStyleSheet(f"color:{WARN if pr else MINT}")
+    def _z(self): i = self.t.currentRow(); return self.m.ins.zones[i] if self.m.ins and 0 <= i < len(self.m.ins.zones) else None
+    def _fields(self):
+        z = self._z(); q0 = self.quiet; self.quiet = True
+        for q, k in ((self.lo, "lo"), (self.hi, "hi"), (self.lv, "lovel"), (self.hv, "hivel")):
+            q.setEnabled(bool(z))
+            if z: q.setValue(getattr(z, k))
+        self.b_z.setEnabled(bool(z)); self.quiet = q0
+    def _sel(self):
+        if self.quiet: return
+        self._fields(); self.v.set(self.v.z, self.t.currentRow())
+    def _set(self, k, v):
+        z = self._z()
+        if self.quiet or not z or getattr(z, k) == v: return
+        self.m.checkpoint(); z = self._z(); setattr(z, k, v); other = {"lo": "hi", "hi": "lo", "lovel": "hivel", "hivel": "lovel"}[k]
+        if (z.lo > z.hi) or (z.lovel > z.hivel): setattr(z, other, v)
+        self.m.changed()
+    def _pick(self, _): self.m.ins = self.m.p.instruments.get(self.c.currentData()); self.refill(); self.m.audition()
+    def _rename(self):
+        t = self.name.text().strip()
+        if self.m.ins and t and t != self.m.ins.name: self.m.checkpoint(); self.m.ins.name = t; self.m.changed(False)
+    def new(self, drum):
+        ids = self.m.lib.ids(); P = self.m.p; un = [i for i in ids if not P.assets[i].recipe.pitched]
+        if not drum: ids = [i for i in ids if i not in un]
+        if not ids: self.m.say("Those sounds have no root note. Use New drum kit, or set a root in the analyzer.", WARN); return
+        self.m.checkpoint(); n, k = "Drum kit" if drum else "Instrument", 1
+        while f"{n} {k}" in {i.name for i in P.instruments.values()}: k += 1
+        I = Instrument(uuid.uuid4().hex[:12], f"{n} {k}", P.auto_map(ids, drum), drum); P.instruments[I.id] = I; self.m.ins = I; self.m.targets.button(3).setChecked(True); self.m.changed(); self.m.say(f"Mapped {len(ids)} sounds" + (f"; left out {len(un)} unpitched" if un and not drum else ""))
+    def add(self):
+        I = self.m.ins; ids = self.m.lib.ids(); self.m.checkpoint(); used = {k for z in I.zones for k in range(z.lo, z.hi + 1)}
+        for i in ids:
+            r = self.m.p.assets[i].recipe; k = r.root if r.pitched else next((k for k in range(36, 128) if k not in used), 127); used.add(k); I.zones.append(Zone(i, k, k))
+        self.m.changed(); self.m.say(f"Added {len(ids)} zones. Set their key ranges below.")
+    def rem(self): i = self.t.currentRow(); self.m.checkpoint(); del self.m.ins.zones[i]; self.m.changed()
+    def delete(self): self.m.checkpoint(); self.m.p.instruments.pop(self.m.ins.id); self.m.ins = next(iter(self.m.p.instruments.values()), None); self.m.changed(); self.m.say("Instrument deleted. Undo brings it back.")
+    def export(self):
+        d = ExportDialog(self.m, True)
+        if d.exec() != QDialog.Accepted: return
+        f = QFileDialog.getExistingDirectory(self, "Export the instrument folder to", self.m.st.value("export_dir", str(Path.home())))
+        if not f: return
+        self.m.st.setValue("export_dir", f); bits, _, cut = d.choice(); I = copy.deepcopy(self.m.ins); P = self.m.p
+        self.m.run(lambda j: P.export_sfz(I, f, bits, cut), lambda p: self.m.say(f"Exported to {p}"), "Exporting", exclusive=True)
+
+
+# ==================================================================== settings
+class SettingsPage(QWidget):
+    def __init__(self, m):
+        super().__init__(); self.m = m; o = QVBoxLayout(self); o.setContentsMargins(0, 0, 0, 0); w = QWidget(); sc = QScrollArea(); sc.setWidget(w); sc.setWidgetResizable(True); o.addWidget(sc); V = QVBoxLayout(w); V.setContentsMargins(0, 0, 8, 0); V.setSpacing(10)
+        self.dev, self.blk, self.mid = QComboBox(), QComboBox(), QComboBox(); [self.blk.addItem(f"{b} frames", b) for b in (128, 256, 512, 1024, 2048)]; self.l = label("", "muted", True); self.lm = label("", "muted", True)
+        for q in (self.dev, self.mid): q.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); q.setMinimumContentsLength(34)
+        self.dev.activated.connect(self._audio); self.blk.activated.connect(self._audio); self.mid.activated.connect(self._midi)
+        V.addWidget(card(label("Sound output", "h"), row(label("Device", "muted"), self.dev, label("Buffer", "muted"), self.blk, button("Refresh", self.rescan)), self.l)); V.addWidget(card(label("MIDI keyboard", "h"), row(label("Input", "muted"), self.mid), self.lm, label("The app only listens. It never sends MIDI or SysEx.", "muted", True)))
+        self.a4 = QDoubleSpinBox(minimum=400, maximum=480, decimals=1, suffix=" Hz", keyboardTracking=False); self.a4.valueChanged.connect(self._a4); V.addWidget(card(label("Tuning reference", "h"), row(label("A4", "muted"), self.a4), label("Applies to sounds you import from now on.", "muted")))
+        self.qa = label("", "muted", True); self.qa.setTextInteractionFlags(Qt.TextSelectableByMouse); V.addWidget(card(label("Checks", "h"), row(button("Run self-test", self.test), button("Verify original recordings", self.verify)), self.qa))
+        V.addWidget(card(label("About", "h"), label(f"{APP_NAME} {__version__}, audio processing version {DSP_VERSION}, Python {platform.python_version()}\nFree software under the GNU GPL version 3. Works offline and sends nothing anywhere.\n"
+            "Not in this version yet: Wave A/B layering and morphing, EQ and effects, Curtis filters, patch editing, and ROM (BIN) building. Playback here is a software preview, not proof of how a Roland synthesizer will sound. Not affiliated with Roland.", "muted", True), row(button("Open log folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))))); V.addStretch(1)
+    def fill(self):
+        s = self.m.st; self.dev.clear(); self.dev.addItem("System default", ""); [self.dev.addItem(n, n) for _, n in Engine.devices()]; self.dev.setCurrentIndex(max(0, self.dev.findData(s.value("audio_device", "")))); self.blk.setCurrentIndex(max(0, self.blk.findData(int(s.value("block", 512))))); self.mid.clear(); self.mid.addItem("Off", ""); [self.mid.addItem(p, p) for p in MidiIn.ports()]; self.mid.setCurrentIndex(max(0, self.mid.findData(self.m.midi.name)))
+        with QSignalBlocker(self.a4): self.a4.setValue(self.m.p.settings["a4"])
+        self._info()
+    def rescan(self):
+        try:                                    # PortAudio only rescans after a restart
+            import sounddevice as sd; self.m.engine.close(); sd._terminate(); sd._initialize()
+        except Exception as e: log.warning("rescan: %s", e)
+        self.m.start_audio(); self.fill()
+    def _info(self):
+        e = self.m.engine; self.l.setText(f"Playing at {e.rate / 1000:g} kHz, about {e.stream.latency * 1000:.0f} ms delay, {e.dropouts} dropouts so far. If you hear crackling, choose a larger buffer." if e.stream else e.error or "No audio output"); self.lm.setText(f"Listening to {self.m.midi.name}" if self.m.midi.name else "No MIDI input selected")
+    def _audio(self, _): self.m.st.setValue("audio_device", self.dev.currentData()); self.m.st.setValue("block", self.blk.currentData()); self.m.start_audio(); self._info()
+    def _midi(self, _):
+        n = self.mid.currentData(); self.m.piano.clear("midi")
+        try: self.m.midi.open(n) if n else self.m.midi.close(); self.m.st.setValue("midi", n)
+        except Exception as e: self.m.error("The MIDI input could not be opened", e)
+        self._info()
+    def _a4(self, v): self.m.p.settings["a4"] = v; self.m.t_save.start()
+    def test(self):
+        from ..selftest import checks
+        self.m.run(lambda j: checks(j.progress), lambda r: (self.qa.setText("\n".join(f"{'Pass' if ok else 'FAIL'}  {n}" + (f": {d}" if d else "") for n, ok, d in r)), self.m.say("Self-test passed" if all(x[1] for x in r) else "Self-test found a problem", MINT if all(x[1] for x in r) else ERR)), "Running the self-test", exclusive=True)
+    def verify(self): self.m.run(lambda j: self.m.p.verify(), lambda bad: (self.qa.setText("Missing or changed: " + ", ".join(bad) if bad else f"All {len(self.m.p.assets)} originals match their stored fingerprints."), self.m.say("Originals checked" if not bad else "Some originals have a problem", ERR if bad else MINT)), "Checking originals", exclusive=True)
+
+
+def data_dir() -> Path: p = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)); p.mkdir(parents=True, exist_ok=True); return p
+
+
+def start(argv=None, project=None, audio=True):
+    """-> (app, window)"""
+    from logging.handlers import RotatingFileHandler
+    app = QApplication.instance() or QApplication(argv or sys.argv); app.setOrganizationName("Holley"); app.setApplicationName("SRJV80 Sound Builder"); app.setApplicationVersion(__version__); D = data_dir(); theme.apply(app, D)
+    if not log.handlers: h = RotatingFileHandler(D / "app.log", maxBytes=500_000, backupCount=2, encoding="utf-8"); h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s")); log.addHandler(h); log.setLevel(logging.INFO)
+    st = QSettings(str(D / "settings.ini") if project is None else str(Path(project).with_suffix(".ini")), QSettings.IniFormat); win = None
+    def hook(t, v, tb):
+        log.error("%s", "".join(traceback.format_exception(t, v, tb)))
+        if win: win.error("Something went wrong", f"{v}\nDetails are in the log (Settings & QA, Open log folder).")
+    sys.excepthook = hook; p = None; note = ""
+    last = project or st.value("last_project", "")
+    if last and (Path(last) / "project.json").exists():
+        try: p = Project.open(last); p.snapshot()
+        except (OSError, ProjectError) as e: note = f"{last}: {e}"
+    if p is None:
+        base = Path(project) if project else Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)) / "Holley SRJV80" / "My Sounds.holley"; f, n = base, 2
+        if not note and (f / "project.json").exists():
+            try: p = Project.open(f)
+            except (OSError, ProjectError) as e: note = f"{f}: {e}"
+        while p is None:
+            if not f.exists(): p = Project.create(f)
+            else: f = base.with_name(f"{base.stem} {n}.holley"); n += 1
+    win = Main(p, st, audio)
+    if note: QTimer.singleShot(300, lambda: win.error("Your last project could not be opened, so a new one was started", note))
+    return app, win
