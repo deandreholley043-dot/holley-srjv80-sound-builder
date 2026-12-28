@@ -4,7 +4,8 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QRectF, QTimer
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import *
-from ..card import build, plan, CardError, Issue, Options, image, reader
+from ..card import build, plan, CardError, Issue, image, reader
+from ..card.build import options
 from ..project import safe_name
 from .theme import DEEP, ERR, LINE, MINT, MUTED, PANEL, PRIMARY, TEXT, WARN
 from .widgets import _small
@@ -31,7 +32,8 @@ class CardPage(QWidget):
         super().__init__(); self.m = m; self.quiet = False; self.card = None; self.stale = False; self.planned = -1; self.free = None; V = QVBoxLayout(self); V.setContentsMargins(0, 0, 0, 0); V.setSpacing(8)
         self.b_build = button("Build BIN…", self.build, True, "Makes the 8 MB card image. It is saved only if every check passes."); self.b_prev = button("Preview card", self.preview, tip="Builds in memory, then plays the decoded card sounds on the keyboard"); self.b_open = button("Open BIN…", self.open, tip="Look inside a card image and play its waves")
         self.bright = QCheckBox("Brighten for the synth"); self.bright.setToolTip("Roland's playback softens highs, by about 4 dB at 8 kHz. This boosts them beforehand to compensate.\nNot proven on hardware yet, so compare both on a real card."); self.bright.clicked.connect(self._bright)
-        V.addLayout(row(self.b_build, self.b_prev, self.b_open, self.bright)); self.cap = CapacityView(); self.l_cap = label("", None, True); V.addWidget(card(self.l_cap, self.cap))
+        self.pats = QCheckBox("Store patches on the card (experimental)"); self.pats.setToolTip("Also writes your XP-30 patches into the card's own patch table, like Roland's boards.\nThe format is well documented by others but untested on an XP-30. The SYX bank stays the main copy."); self.pats.clicked.connect(self._pats)
+        V.addLayout(row(self.b_build, self.b_prev, self.b_open, self.bright, self.pats)); self.cap = CapacityView(); self.l_cap = label("", None, True); V.addWidget(card(self.l_cap, self.cap))
         self.t = table(["On card", "Instrument", "Name on card", "Zones"], 1); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.setAccessibleName("Instruments for the card"); self.t.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed); self.t.itemChanged.connect(self._edited)
         self.w = table(["No.", "Wave", "Velocity", "Sounds"], 3); self.w.setSelectionMode(QAbstractItemView.SingleSelection); self.w.setAccessibleName("Waves on the card"); self.w.itemSelectionChanged.connect(self._wave); self.l_w = label("Card preview", "h"); self.l_w2 = label("", "muted", True)
         L = QWidget(); a = QVBoxLayout(L); a.setContentsMargins(0, 0, 0, 0); a.addWidget(label("Instruments", "h")); a.addWidget(self.t, 1); R = QWidget(); a = QVBoxLayout(R); a.setContentsMargins(0, 0, 0, 0); a.addWidget(self.l_w); a.addWidget(self.l_w2); a.addWidget(self.w, 1)
@@ -39,12 +41,12 @@ class CardPage(QWidget):
         self.i = table(["", "Where", "What to know"], 2); self.i.setSelectionMode(QAbstractItemView.NoSelection); self.i.setWordWrap(True); self.i.setAccessibleName("Card messages"); self.i.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents); V.addWidget(self.i, 2)
         self.timer = QTimer(self, singleShot=True, interval=350, timeout=self.check); self._messages([]); self._waves()
 
-    def opts(self): return Options(brighten=bool(self.m.p.settings.get("card_brighten")))
-    def enable(self, b): n = any(i.on_card for i in self.m.p.instruments.values()); self.b_build.setEnabled(b and n); self.b_prev.setEnabled(b and n); self.b_open.setEnabled(b); self.t.setEnabled(b); self.bright.setEnabled(b)
+    def opts(self): return options(self.m.p)
+    def enable(self, b): n = any(i.on_card for i in self.m.p.instruments.values()); self.b_build.setEnabled(b and n); self.b_prev.setEnabled(b and n); self.b_open.setEnabled(b); self.t.setEnabled(b); self.bright.setEnabled(b); self.pats.setEnabled(b)
 
     def refill(self):
         """Called after any project change."""
-        self.stale = self.card is not None; self.quiet = True; P = self.m.p; self.bright.setChecked(bool(P.settings.get("card_brighten"))); I = list(P.instruments.values()); self.t.setRowCount(len(I)); from ..card.build import card_name
+        self.stale = self.card is not None; self.quiet = True; P = self.m.p; self.bright.setChecked(bool(P.settings.get("card_brighten"))); self.pats.setChecked(bool(P.settings.get("card_patches"))); I = list(P.instruments.values()); self.t.setRowCount(len(I)); from ..card.build import card_name
         for r, i in enumerate(I):
             c = QTableWidgetItem(); c.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable); c.setCheckState(Qt.Checked if i.on_card else Qt.Unchecked); c.setData(Qt.UserRole, i.id); self.t.setItem(r, 0, c)
             for k, v in ((1, i.name), (3, str(len(i.zones)))): c = QTableWidgetItem(v); c.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable); self.t.setItem(r, k, c)
@@ -64,6 +66,8 @@ class CardPage(QWidget):
             t = it.text().strip().encode("ascii", "ignore").decode()[:12]
             if t != i.card_name: self.m.checkpoint(); i.card_name = t; self.m.changed(False)
     def _bright(self, v): self.m.p.settings["card_brighten"] = bool(v); self.m.t_save.start(); self.stale = self.card is not None; self._waves_label(); self.timer.start()
+
+    def _pats(self, v): self.m.p.settings["card_patches"] = bool(v); self.m.t_save.start(); self.stale = self.card is not None; self._waves_label(); self.timer.start()
 
     # ---- checking
     def check(self):
@@ -100,7 +104,7 @@ class CardPage(QWidget):
         if f: self.open_file(f)
     def open_file(self, f):
         def done(c):
-            self.card = c; self.stale = False; self._waves([([1, 127], f"{len(z.zones)} zone{'s' * (len(z.zones) != 1)}") for z in c.waves], f"{Path(f).name}: {len(c.waves)} waves, {len(c.samples)} sounds, dated {c.date}."); self.m.targets.button(4).setEnabled(bool(c.waves))
+            self.card = c; self.stale = False; self._waves([([1, 127], f"{len(z.zones)} zone{'s' * (len(z.zones) != 1)}") for z in c.waves], f"{Path(f).name}: {len(c.waves)} waves, {len(c.samples)} sounds, {len(c.patches)} patches, board number {c.number or 'unknown'}, dated {c.date}."); self.m.targets.button(4).setEnabled(bool(c.waves))
             if c.waves: self.w.selectRow(0); self.play()
             odd = sum(s.mode not in (0, 2) for s in c.samples); self.m.say(f"Opened {Path(f).name}" + (f". {odd} sounds use loop types this preview plays only once" if odd else ""), WARN if odd else MINT)
         self.m.run(lambda j: reader.read(Path(f).read_bytes()), done, "Opening the card image", exclusive=True, fail=lambda e: self.m.error("That file could not be opened", e))

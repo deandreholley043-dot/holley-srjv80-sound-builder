@@ -16,6 +16,25 @@ Checked 2026-12-28. Roland has not published this format. "Agreed" means two or 
 | Velocity | Card waves have no velocity zones | Table layout. Layers become separate waves |
 | Header, tables, scrambling | From PythonBlue/SRJV commit 8aba263 | Unscrambling cross-checked against PythonBlue's own descrambler in the tests |
 
+## XP-30 patches
+
+| Fact | Value used | Evidence |
+| --- | --- | --- |
+| SysEx | Model 6AH; common 74 bytes, four tones of 129 bytes | Roland XP-30 Owner's Manual, Parameter Address Map. Our messages reproduce three checksummed examples printed in Roland's XP-30 and JV-1080 manuals |
+| Areas | Temporary patch 03 00 00 00; USER:001-128 from 11 00 00 00 | XP-30 manual |
+| How a tone finds a card | Wave group type EXP plus a board ID, not a slot | XP-30 manual: built-in Session, Orchestral and Techno are IDs 9, 2 and 11, the same as SR-JV80-09, -02 and -11 |
+| Where a card stores its ID | Assumed to be the digits in the header name, `CUS100` = 100 | **Inferred, not confirmed.** It is the only per-card field in the public template. The package report explains how to confirm it with one patch dump |
+
+## Native patches on the card
+
+Verdict: possible, included as an option, off by default, experimental.
+
+- The table holds bit-packed 401-byte records, listed in the header block marked model 5 (JV-1080/XP). PythonBlue's importer and the
+  separate mpc-plugin-xp08 project describe the same layout; we compared all 634 fields and they are identical to ours.
+- mpc-plugin-xp08 reports decoding the patch tables of 21 real boards with no tone pointing at a missing wave.
+- Not known: whether an XP-30 lists patches from a custom card. The SYX bank therefore stays the main copy.
+- Rhythm sets on the card are not supported. Drum kits are ordinary patches.
+
 ## Why the encoder is ours
 
 PythonBlue's current encoder does not force the loop's start and end exponents to match, and skips loop correction when
@@ -26,7 +45,8 @@ random signals. We have not run the two toolkits side by side with ours on the s
 
 - chab reports testing images on a real JV-1080 and JD-990. Nobody we found reports testing a *custom* image on an XP-30.
 - Our own images have not been played on any synthesizer.
-- Images contain waves but no patches or rhythm kits. How an XP-30 treats a card with empty patch tables is unconfirmed.
+- By default images contain waves but no patches. How an XP-30 treats a card with empty patch tables is unconfirmed.
+- A Gearspace user reports PythonBlue's custom "Cus99" image working on the Wi-Fi card. The excerpt we could read does not say which synth.
 
 ## Programmable cards (from the sellers' pages; not tested by us)
 

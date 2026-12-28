@@ -94,3 +94,23 @@ def test_card_page(ui, tmp_path):
     (tmp_path / "junk.bin").write_bytes(b"x" * 100); r.open_file(str(tmp_path / "junk.bin")); ui.wait(lambda: not ui.busy); assert ui.errs.pop()
     ui.map.new(False); ui.p.instruments[ui.ins.id].zones.clear(); r.preview(); ui.wait(lambda: not ui.busy); assert r.i.item(0, 0).text() == "Fix"
     ui.save(); assert len(Project.open(ui.p.folder).instruments) == 3
+
+
+def test_patch_page(ui, tmp_path):
+    from holley.patch import syx
+    ui.lib.t.selectAll(); ui.lib.prep(); ui.wait(); ui.map.new(False); ui.wait(); ui.map.new(True); ui.wait(); w = ui.pat; ui.nav.setCurrentRow(4); ui.wait(); w.generate(); ui.wait()
+    assert w.t.rowCount() == 2 and len(ui.p.patches) == 2; w.generate(); assert len(ui.p.patches) == 2; q = w.cur
+    for v in range(6):                                  # every form builds and shows the stored values
+        w.g.button(v).click()
+        for g in range(w.gg.buttons().__len__()): w.gg.button(g).click(); assert w.w
+    before = [list(x) for x in q.tones]; ui.wait(); assert w.cur.tones == before
+    w.g.button(2).click(); w.gg.button(2).click(); w.w["cutoff"].setValue(64); ui.wait(); assert w.cur.t(0, "cutoff") == 64; ui.undo(); ui.wait(); assert w.cur.t(0, "cutoff") != 64; ui.redo(); ui.wait(); assert w.cur.t(0, "cutoff") == 64
+    w.gg.button(0).click(); w.w["vel_lo"].setValue(90); w.w["vel_hi"].setValue(40); ui.wait(); assert (w.cur.t(0, "vel_lo"), w.cur.t(0, "vel_hi")) == (40, 40)
+    w.g.button(1).click(); c = w.w["efx_type"]; c.setCurrentIndex(23); c.activated.emit(23); ui.wait(); assert w.cur.c("efx_type") == 23 and "_e7" in w.w and "_e8" not in w.w
+    w.name.setText("Hello XP"); w._rename(); ui.wait(); assert w.cur.name == "Hello XP"
+    w.export_one_to(str(tmp_path / "a.syx")); ui.wait(lambda: not ui.busy); (k, (com, ton)), = syx.read((tmp_path / "a.syx").read_bytes()).items(); assert k == (3, 0) and bytes(com[:8]) == b"Hello XP" and ton[0][0x51] == 64
+    w.export_bank_to(str(tmp_path / "b.syx"), 10); ui.wait(lambda: not ui.busy); assert sorted(syx.read((tmp_path / "b.syx").read_bytes())) == [(17, 9), (17, 10)]
+    w.num.setValue(77); ui.wait(); w.import_file(str(tmp_path / "a.syx")); ui.wait(); assert len(ui.p.patches) == 3; box = ui.findChild(type(__import__("PySide6.QtWidgets", fromlist=["QMessageBox"]).QMessageBox())); assert "100" in box.text(); box.button(box.StandardButton.Yes).click(); ui.wait(); assert ui.p.settings["card_number"] == 100
+    w.package_to(str(tmp_path)); ui.wait(lambda: not ui.busy, 60); assert (w.last / "project.json").exists() and ui.target() == "card"
+    (tmp_path / "bad.syx").write_bytes(b"zzz"); w.import_file(str(tmp_path / "bad.syx")); assert ui.errs.pop()
+    w.new(); w.duplicate(); w.delete(); ui.wait(); assert len(ui.p.patches) == 4; ui.save(); assert Project.open(ui.p.folder).patches == ui.p.patches

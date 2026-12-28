@@ -1,6 +1,6 @@
 # Holley SR-JV80 Sound Builder
 
-Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.2.0 adds card images (BIN).
+Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.3.0 adds XP-30 patches.
 
 ## What works now
 
@@ -12,9 +12,12 @@ Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. V
 - Key and velocity mapping, drum kits, and WAV and SFZ export with a manifest.
 - SR-JV80 card images: space used and free, full read-back checks, a report, and playback of the decoded card.
 
+- XP-30 patches: made from your instruments, every parameter editable, exported as single patches or a USER bank (SYX).
+- One-click package: BIN, SYX, dry WAV, SFZ, CSV map, editable project and a report with installation steps.
+
 **Card images pass every software check but have not been tested on a synthesizer yet.** See [docs/CARD_FORMAT.md](docs/CARD_FORMAT.md).
 
-Not built yet: Wave A/B layering, morphing, EQ, effects, Curtis filters, patch editing and SYX export.
+Not built yet: Wave A/B layering, morphing, EQ, effects, Curtis filters.
 See [docs/STATUS.md](docs/STATUS.md) for every requirement.
 
 ## Get the Windows app

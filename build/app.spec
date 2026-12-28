@@ -10,7 +10,7 @@ if sys.platform.startswith("linux"):
     lib = next(l.split("=> ")[1].strip() for l in out.splitlines() if "libportaudio.so.2" in l and "x86-64" in l)
     binaries = [(lib, ".")]
 a = Analysis([str(ROOT / "build" / "launcher.py")], pathex=[str(ROOT)], binaries=binaries,
-             datas=[(str(ROOT / "holley" / "assets"), "holley/assets"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "THIRD_PARTY.md"), ".")],
+             datas=[(str(ROOT / "holley" / "assets"), "holley/assets"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "THIRD_PARTY.md"), "."), (str(ROOT / "licenses"), "licenses")],
              excludes=["tkinter", "matplotlib", "PIL", "IPython", "pytest", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick"])
 pyz = PYZ(a.pure); icon = str(ROOT / "holley" / "assets" / "icon.png")
 if win:

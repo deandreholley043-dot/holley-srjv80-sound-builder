@@ -11,6 +11,8 @@ from .recipe import Recipe, render, publish_audio, out_rate, rendered_frames
 from .loopstyles import STYLES
 from .analysis import analyze, levels
 from . import sfz, smartloop
+from .patch.model import Patch
+from .patch.params import problems as patch_problems
 from .wavio import write_wav
 
 SCHEMA = 1
@@ -87,7 +89,8 @@ class Project:
     def __init__(self, folder):
         self.folder = Path(folder); self.name = self.folder.name.removesuffix(".holley")
         self.assets: OrderedDict[str, Asset] = OrderedDict(); self.instruments: OrderedDict[str, Instrument] = OrderedDict()
-        self.settings = dict(keyboard=True, a4=440.0)
+        self.patches: OrderedDict[str, Patch] = OrderedDict(); self.wav_files: dict = {}
+        self.settings = dict(keyboard=True, a4=440.0, card_number=100, card_slot="D", device_id=17)
         self._cache: OrderedDict = OrderedDict(); self._lock = threading.RLock()
 
     # ---- storage
@@ -115,16 +118,27 @@ class Project:
             for i in d["instruments"]:
                 i = dict(i); i["zones"] = [_make(Zone, z) for z in i["zones"] if z["asset"] in p.assets]
                 x = _make(Instrument, i); p.instruments[x.id] = x
+            for q in d.get("patches", []):
+                x = Patch.from_dict(q)
+                if patch_problems(x.common, x.tones): raise ValueError("bad patch: " + patch_problems(x.common, x.tones)[0])
+                p.patches[x.id] = x
+            for h, rel in d.get("wav_files", {}).items():      # exported packages keep originals under readable names
+                f = (p.folder / rel).resolve()
+                if re.fullmatch(r"[0-9a-f]{64}", h) and f.is_relative_to(p.folder.resolve()): p.wav_files[h] = rel
+            p.name = str(d.get("name") or p.name) if p.wav_files else p.name
             p.settings.update(d.get("settings", {}))
+            if not 1 <= int(p.settings["card_number"]) <= 127 or p.settings["card_slot"] not in ("D", "E") or not 1 <= int(p.settings["device_id"]) <= 32: raise ValueError("bad card settings")
         except (KeyError, TypeError, ValueError) as e: raise ProjectError(f"project.json is damaged: {e}")
         return p
 
+    def to_dict(self):
+        return dict(schema=SCHEMA, app=__version__, dsp=DSP_VERSION, name=self.name, settings=self.settings,
+                    assets=[asdict(a) for a in self.assets.values()], instruments=[asdict(i) for i in self.instruments.values()],
+                    patches=[asdict(q) for q in self.patches.values()], wav_files=self.wav_files)
+
     def save(self):
         with self._lock:
-            f = self.folder / "project.json"
-            d = dict(schema=SCHEMA, app=__version__, dsp=DSP_VERSION, name=self.name, settings=self.settings,
-                     assets=[asdict(a) for a in self.assets.values()],
-                     instruments=[asdict(i) for i in self.instruments.values()])
+            f = self.folder / "project.json"; d = self.to_dict()
             text = json.dumps(d, indent=1)
             if f.exists() and f.read_text("utf-8") == text: return
             tmp = f.with_suffix(".part"); tmp.write_text(text, "utf-8"); os.replace(tmp, f)
@@ -142,7 +156,9 @@ class Project:
         p = Project.open(folder); p.save(); return p
 
     # ---- originals
-    def path(self, a: Asset): return self.folder / "originals" / f"{a.sha256}.wav"
+    def path(self, a: Asset):
+        f = self.folder / "originals" / f"{a.sha256}.wav"
+        return self.folder / self.wav_files[a.sha256] if a.sha256 in self.wav_files and not f.exists() else f
 
     def missing(self): return [a for a in self.assets.values() if not self.path(a).exists()]
 

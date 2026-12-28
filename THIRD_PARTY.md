@@ -21,5 +21,8 @@ No Roland samples, firmware or ROM data are included. All demo sounds are synthe
 `holley/card/image.py` uses header constants, table layouts and the scrambling permutation from
 [PythonBlue/SRJV](https://github.com/PythonBlue/SRJV) (GPL-3.0, commit 8aba263), which credits hackyourlife for scrambling.
 The matching-exponent rule and level ceiling follow findings published in [chab/SRJV](https://github.com/chab/SRJV) (GPL-3.0).
+The packed patch record in `holley/patch/cardtable.py` follows PythonBlue's `Import2080.py`. Effect names and ranges in
+`holley/patch/efx.py` come from [mpc-plugin-xp08](https://github.com/eldontyrellcorp/mpc-plugin-xp08) (MIT, copyright 2026
+eldontyrellcorp; license text in `licenses/mpc-plugin-xp08.txt`).
 `tests/upstream/descramble.py` is PythonBlue's file, used only in tests. Nuked-SC55 (GPL-2.0) was read for reference;
 no code was taken from it.

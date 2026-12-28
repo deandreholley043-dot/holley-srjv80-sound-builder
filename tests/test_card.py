@@ -144,7 +144,7 @@ def test_reader_rejects_damage(proj):
 
 def test_corrupted_audio_is_caught(proj, monkeypatch, tmp_path):
     real = image.assemble
-    def bad(samples, waves, date): b = bytearray(real(samples, waves, date)); s = next(s for s in samples if s.loop); b[s.address + s.loop[0] + 40] ^= 4; return bytes(b)
+    def bad(samples, waves, date, *k): b = bytearray(real(samples, waves, date, *k)); s = next(s for s in samples if s.loop); b[s.address + s.loop[0] + 40] ^= 4; return bytes(b)
     monkeypatch.setattr(image, "assemble", bad)
     with pytest.raises(CardError, match="Verification failed"): build(proj, tmp_path / "x.bin")
     assert not (tmp_path / "x.bin").exists()
@@ -154,6 +154,6 @@ def test_identical_sounds_share_storage_and_swapped_keys_are_caught(proj, tmp_pa
     x = tones.demo()["Demo Kick"][0]; write_wav(tmp_path / "copy.wav", x, 44100, 24); b = proj.import_wav(tmp_path / "copy.wav"); b.recipe.rate = R; k = get(proj, "Kick").id
     pair = [Instrument("i", "Pair", [Zone(k, 36, 36), Zone(b.id, 40, 40)], True)]; r, c = build(proj, instruments=pair); assert c.samples[0].start == c.samples[1].start
     real = image.assemble
-    def swapped(samples, waves, date): waves[0].zones[0], waves[0].zones[1] = (waves[0].zones[0][0], waves[0].zones[1][1]), (waves[0].zones[1][0], waves[0].zones[0][1]); return real(samples, waves, date)
+    def swapped(samples, waves, date, *k): waves[0].zones[0], waves[0].zones[1] = (waves[0].zones[0][0], waves[0].zones[1][1]), (waves[0].zones[1][0], waves[0].zones[0][1]); return real(samples, waves, date, *k)
     monkeypatch.setattr(image, "assemble", swapped)
     with pytest.raises(CardError, match="wrong sound"): build(proj, instruments=[proj.instruments["k"]])

@@ -1,6 +1,6 @@
 # Status against the handoff specification
 
-Version 0.2.0: stages 1 and 3. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
+Version 0.3.0: stages 1 and 3, with XP-30 patches. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
 
 ## Functional requirements
 
@@ -17,9 +17,11 @@ Version 0.2.0: stages 1 and 3. Stage order is now 1, 3, hardware testing, 2. "Te
 | EQ, 27 effects, 8/12-bit, Curtis filters | Stage 2 | |
 | WAV-only chorus, reverb and delay | Stage 2 | Card builds already strip these settings, with a test. |
 | Morphing (two loop styles depend on it) | Stage 2 | |
-| Patch editor, native effects, hardware profiles | Not built | Needed for patches on the card; waves are used from a user patch until then. |
+| Patch editor and native effects, XP-30 | Done, tested in software | All 74 common and 516 tone bytes, 40 effects. No sound preview of filters or effects. Other models: not built. |
+| Native patches on the card | Optional, experimental | Off by default. |
+| Full export package | Done, tested | BIN, SYX, dry WAV, SFZ, CSV, JSON, TXT; reopened and checked before it appears. |
 | ROM build and BIN | Done, tested in software | See `CARD_FORMAT.md`. |
-| SYX | Not built | The app has no MIDI output. |
+| SYX | Done, tested | Single patches and banks up to 128. Files only: the app has no MIDI output. |
 
 ## Release gates
 

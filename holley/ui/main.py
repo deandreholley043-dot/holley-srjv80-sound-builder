@@ -17,6 +17,7 @@ from ..wavio import write_wav, quantize
 from . import theme
 from .theme import MINT, ERR, WARN, MUTED, TEXT
 from .cardpage import CardPage
+from .patchpage import PatchPage
 from .widgets import WaveView, SeamView, SpectrumView, MapView, Piano
 
 log = logging.getLogger("holley")
@@ -113,8 +114,8 @@ class Main(QMainWindow):
         V.addLayout(row(label("Holley SR-JV80 Sound Builder", "title"), self.l_proj, QWidget(), stretch=False)); top = V.itemAt(0).layout(); top.setStretch(2, 1)
         for w in (self.b_undo, self.b_redo, self.b_file, self.b_keys): top.addWidget(w)
         mid = QHBoxLayout(); mid.setSpacing(14); V.addLayout(mid, 1); self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setFixedWidth(190); self.nav.setAccessibleName("Pages"); mid.addWidget(self.nav)
-        self.stack = QStackedWidget(); mid.addWidget(self.stack, 1); self.lib, self.wave, self.map, self.sett = Library(self), WavePage(self), MapPage(self), SettingsPage(self); self.rom = CardPage(self)
-        for t, w in (("Sample library", self.lib), ("Wave & pitch analyzer", self.wave), ("Multisample mapping", self.map), ("ROM build & capacity", self.rom), ("Settings & QA", self.sett)):
+        self.stack = QStackedWidget(); mid.addWidget(self.stack, 1); self.lib, self.wave, self.map, self.sett = Library(self), WavePage(self), MapPage(self), SettingsPage(self); self.rom = CardPage(self); self.pat = PatchPage(self)
+        for t, w in (("Sample library", self.lib), ("Wave & pitch analyzer", self.wave), ("Multisample mapping", self.map), ("ROM build & capacity", self.rom), ("XP-30 patches", self.pat), ("Settings & QA", self.sett)):
             self.nav.addItem(t); w.setObjectName("page"); self.stack.addWidget(w)
         self.nav.currentRowChanged.connect(self._page)
         # keyboard dock
@@ -163,7 +164,7 @@ class Main(QMainWindow):
     def _cancel(self):
         if self.busy: self.busy.cancel = True; self.say("Cancelling…", WARN)
     def _enable(self):
-        b = self.busy is None; self.b_undo.setEnabled(b and bool(self.undo_)); self.b_redo.setEnabled(b and bool(self.redo_)); self.b_file.setEnabled(b); self.lib.enable(b); self.map.enable(b); self.rom.enable(b)
+        b = self.busy is None; self.b_undo.setEnabled(b and bool(self.undo_)); self.b_redo.setEnabled(b and bool(self.redo_)); self.b_file.setEnabled(b); self.lib.enable(b); self.map.enable(b); self.rom.enable(b); self.pat.enable(b)
 
     # ---------------------------------------------------------------- project
     def use_project(self, p):
@@ -196,12 +197,12 @@ class Main(QMainWindow):
 
     # ---------------------------------------------------------------- editing with undo
     def _state(self):
-        return ([(a, dict(a.__dict__, recipe=replace(a.recipe))) for a in self.p.assets.values()], copy.deepcopy(list(self.p.instruments.values())))
+        return ([(a, dict(a.__dict__, recipe=replace(a.recipe))) for a in self.p.assets.values()], copy.deepcopy(list(self.p.instruments.values())), copy.deepcopy(list(self.p.patches.values())), dict(self.p.settings))
     def checkpoint(self): self.undo_.append(self._state()); del self.undo_[:-100]; self.redo_.clear()
     def changed(self, audio=True): self._rev += 1; self.t_save.start(); self._enable(); self.refresh(); (self.audition() if audio else None)
     def _swap(self, src, dst):
         if not src or self.busy: return
-        dst.append(self._state()); A, I = src.pop(); self.p.assets.clear(); self.p.instruments.clear()
+        dst.append(self._state()); A, I, Q, S = src.pop(); self.p.assets.clear(); self.p.instruments.clear(); self.p.patches.clear(); self.p.patches.update((q.id, q) for q in Q); self.p.settings.update({k: S[k] for k in ("card_number", "card_slot", "device_id")})
         for a, d in A: a.__dict__.update(d, recipe=replace(d["recipe"])); self.p.assets[a.id] = a
         for i in I: self.p.instruments[i.id] = i
         self.ins = self.p.instruments.get(self.ins.id if self.ins else "") or next(iter(self.p.instruments.values()), None)
@@ -219,7 +220,7 @@ class Main(QMainWindow):
         if state: a.loop_state = state
         self.changed(); self.wave.reload(True)
 
-    def refresh(self): self.lib.refill(); self.map.refill(); self.rom.refill()
+    def refresh(self): self.lib.refill(); self.map.refill(); self.rom.refill(); self.pat.refill()
     def select(self, aid):
         self.cur = self.p.assets.get(aid) if aid else None; self.lib.show_detail(); self.wave.reload(); self._enable()
         if self.cur and self.cur.recipe.pitched: self.piano.reveal(self.cur.recipe.root)
@@ -229,7 +230,7 @@ class Main(QMainWindow):
         if i == 2 and self.ins and self.ins.zones: self.targets.button(3).setChecked(True); self.audition()
         elif i in (0, 1) and self.targets.checkedId() in (3, 4): self.targets.button(1).setChecked(True); self.audition()
         if i == 3: self.rom.shown()
-        if i == 4: self.sett.fill()
+        if i == 5: self.sett.fill()
 
     # ---------------------------------------------------------------- playing
     def target(self): return self.targets.checkedButton().key
@@ -702,7 +703,7 @@ class SettingsPage(QWidget):
         self.a4 = QDoubleSpinBox(minimum=400, maximum=480, decimals=1, suffix=" Hz", keyboardTracking=False); self.a4.valueChanged.connect(self._a4); V.addWidget(card(label("Tuning reference", "h"), row(label("A4", "muted"), self.a4), label("Applies to sounds you import from now on.", "muted")))
         self.qa = label("", "muted", True); self.qa.setTextInteractionFlags(Qt.TextSelectableByMouse); V.addWidget(card(label("Checks", "h"), row(button("Run self-test", self.test), button("Verify original recordings", self.verify)), self.qa))
         V.addWidget(card(label("About", "h"), label(f"{APP_NAME} {__version__}, audio processing version {DSP_VERSION}, Python {platform.python_version()}\nFree software under the GNU GPL version 3. Works offline and sends nothing anywhere.\n"
-            "Not in this version yet: Wave A/B layering and morphing, EQ and effects, Curtis filters, and patch editing. Card images pass software checks but have not been tested on a synthesizer. Playback here is a preview, not proof of how a Roland will sound. Not affiliated with Roland.", "muted", True), row(button("Open log folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))))); V.addStretch(1)
+            "Not in this version yet: Wave A/B layering and morphing, EQ and effects, and Curtis filters. Card images and patches pass software checks but have not been tested on a synthesizer. Playback here is a preview, not proof of how a Roland will sound. Not affiliated with Roland.", "muted", True), row(button("Open log folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))))); V.addStretch(1)
     def fill(self):
         s = self.m.st; self.dev.clear(); self.dev.addItem("System default", ""); [self.dev.addItem(n, n) for _, n in Engine.devices()]; self.dev.setCurrentIndex(max(0, self.dev.findData(s.value("audio_device", "")))); self.blk.setCurrentIndex(max(0, self.blk.findData(int(s.value("block", 512))))); self.mid.clear(); self.mid.addItem("Off", ""); [self.mid.addItem(p, p) for p in MidiIn.ports()]; self.mid.setCurrentIndex(max(0, self.mid.findData(self.m.midi.name)))
         with QSignalBlocker(self.a4): self.a4.setValue(self.m.p.settings["a4"])

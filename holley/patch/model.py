@@ -1,0 +1,79 @@
+"""Editable patches and templates that turn card instruments into starting points."""
+from __future__ import annotations
+from dataclasses import dataclass, field
+import uuid
+from . import efx
+from .params import C, T, N_COMMON, N_TONE, blank_common, blank_tone, get, put, name_bytes
+
+BUILT_IN = {9: "Session (built in, XP-A)", 2: "Orchestral (built in, XP-B)", 11: "Techno (built in, XP-C)"}
+OFFICIAL = set(range(1, 20)) | {97, 98, 99}
+
+
+@dataclass
+class Patch:
+    id: str
+    common: list = field(default_factory=blank_common)
+    tones: list = field(default_factory=lambda: [blank_tone() for _ in range(4)])
+    links: list = field(default_factory=lambda: [None] * 4)      # per tone: [instrument id, velocity layer] or None
+
+    @property
+    def name(self): return bytes(self.common[:12]).decode("ascii", "replace").rstrip()
+    @name.setter
+    def name(self, s): self.common[:12] = name_bytes(s)
+    def c(self, k): return get(self.common, C[k])
+    def t(self, i, k): return get(self.tones[i], T[k])
+    def set(self, **k):
+        for a, v in k.items():
+            put(self.common, C[a], v)
+            if a == "efx_type": self.common[0x0D:0x19] = efx.defaults(self.common[0x0C])
+    def tone(self, i, **k):
+        for a, v in k.items(): put(self.tones[i], T[a], v)
+
+    @classmethod
+    def new(cls, name="New patch"): p = cls(uuid.uuid4().hex[:12]); p.name = name; return p
+    @classmethod
+    def from_dict(cls, d):
+        p = cls(str(d["id"]), [int(x) for x in d["common"]], [[int(x) for x in t] for t in d["tones"]], [list(l) if l else None for l in d["links"]])
+        if len(p.common) != N_COMMON or [len(t) for t in p.tones] != [N_TONE] * 4 or len(p.links) != 4: raise ValueError("bad patch data")
+        return p
+
+
+# common settings, tone settings. Starting points by ear and convention, not factory data.
+TEMPLATES = {
+    "strings": (dict(efx_type=10, rev_type=4, rev_time=80), dict(out=1, aenv_t1=45, aenv_t4=60, aenv_vel=60, cutoff=112, cho_send=40, rev_send=60)),
+    "wind": (dict(rev_type=5, rev_time=75), dict(aenv_t1=30, aenv_t4=45, rev_send=55, cutoff=118, cho_send=20)),
+    "organ": (dict(efx_type=7, rev_type=1), dict(out=1, aenv_vel=50, aenv_t4=8, rev_send=25)),
+    "lead": (dict(efx_type=16, rev_type=2), dict(out=0, aenv_t4=25, rev_send=35, cutoff=115, fenv_depth=73)),
+    "bass": (dict(efx_type=8, rev_type=0, rev_time=40, bend_down=12), dict(out=1, aenv_t4=15, aenv_vel=75, cutoff=100, fenv_depth=78, fenv_vel=75, rev_send=5)),
+    "piano": (dict(rev_type=4, rev_time=65), dict(aenv_vel=85, aenv_t4=30, cutoff=110, fenv_depth=73, fenv_vel=80, rev_send=35, cho_send=12)),
+    "single_cycle": (dict(rev_type=2), dict(aenv_t4=25, cutoff=95, reso=20, fenv_depth=88, rev_send=30)),
+    "noise": (dict(rev_type=5, rev_time=85), dict(aenv_t1=50, aenv_t4=70, rev_send=60)),
+    "drum": (dict(rev_type=0, rev_time=45), dict(aenv_vel=90, aenv_t4=100, rev_send=18)),
+}
+
+
+def kind_of(p, ins):
+    k = [p.assets[z.asset].sound_kind for z in ins.zones if z.asset in p.assets]; return "drum" if ins.drum else max(set(k), key=k.count) if k else "lead"
+
+
+def from_instrument(p, ins, number):
+    """One patch per instrument: each velocity layer gets its own tone (first four)."""
+    from ..card.build import velocity_layers
+    q = Patch.new(ins.card_name or ins.name); com, ton = TEMPLATES[kind_of(p, ins)]; q.set(**com)
+    L = velocity_layers(ins.zones)
+    for i, (lo, hi, _) in enumerate(L[:4]): q.tone(i, on=1, group=2, group_id=number, vel_lo=lo, vel_hi=hi, **ton); q.links[i] = [ins.id, i]
+    return q, len(L)
+
+
+def resolve(patch: Patch, use, number):
+    """Fill in wave numbers from the finished card. -> (common, tones, problems)"""
+    where = {(u["id"], u["layer"]): n for n, u in enumerate(use)}; tones = [list(t) for t in patch.tones]; bad = []
+    for i, l in enumerate(patch.links):
+        if not l: continue
+        n = where.get((l[0], l[1]))
+        if n is None:
+            if tones[i][0]: bad.append(f"tone {i + 1} uses a wave that is no longer on the card")
+            continue
+        put(tones[i], T["group"], 2); put(tones[i], T["group_id"], number); put(tones[i], T["wave"], n)
+    if not any(t[0] for t in tones): bad.append("every tone is off")
+    return list(patch.common), tones, bad

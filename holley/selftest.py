@@ -31,9 +31,13 @@ def checks(progress=lambda i, n: True):
         from .card import build, Options
         p = S["p"]; I = Instrument("c", "Self test", p.auto_map([a.id for a in p.assets.values() if a.recipe.pitched])); r, _ = build(p, T / "t.bin", Options(date="2026-01-01"), instruments=[I])
         assert r["verified"] and (T / "t.bin").stat().st_size == 8 << 20; return f"{r['used_percent']}% used, checks passed, SHA-256 {r['bin_sha256'][:12]}"
+    def package():
+        from .package import export_package; from .patch.model import from_instrument
+        p = S["p"]; p.instruments["c"] = I = Instrument("c", "Self test", p.auto_map([a.id for a in p.assets.values() if a.recipe.pitched])); q, _ = from_instrument(p, I, 100); p.patches[q.id] = q
+        out, r, _, n = export_package(p, T, 1, date="2026-01-01"); assert n == 1 and len(r["checks"]) == 8; return f"{sum(x.is_file() for x in out.rglob('*'))} files, SYX and project read back"
     def drivers():
         import sounddevice as sd, rtmidi; return f"{sd.get_portaudio_version()[1].split(',')[0]}, {len(Engine.devices())} outputs, {len(MidiIn.ports())} MIDI inputs"
-    T_ = [("Import and pitch detection", imp), ("Smart Loop", loop), ("WAV and SFZ export", export), ("Playback engine", play), ("Project storage", store), ("Card image build and decode", card), ("Audio and MIDI libraries", drivers)]
+    T_ = [("Import and pitch detection", imp), ("Smart Loop", loop), ("WAV and SFZ export", export), ("Playback engine", play), ("Project storage", store), ("Card image build and decode", card), ("XP-30 patches and export package", package), ("Audio and MIDI libraries", drivers)]
     for i, (n, f) in enumerate(T_):
         if not progress(i, len(T_)): break
         try: out.append((n, True, f()))

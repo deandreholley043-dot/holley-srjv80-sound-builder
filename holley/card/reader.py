@@ -29,6 +29,9 @@ class CardWave:
 class Card:
     plain: bytes; card_id: str; date: str; rate: int
     samples: list = field(default_factory=list); waves: list = field(default_factory=list); tables: int = 0
+    patches: list = field(default_factory=list)      # [(common 74 bytes, four tones of 129 bytes)] from the JV-1080/XP table
+    @property
+    def number(self): d = "".join(c for c in self.card_id if c.isdigit()); return int(d) if d else None
 
     def exponent(self, a): b = self.plain[(a & 0xFFF00000) | ((a & 0xFFFFF) >> 5)]; return b >> 4 if a & 16 else b & 15
 
@@ -38,6 +41,14 @@ class Card:
         d = raw[a].astype(np.int64); d[d > 127] -= 256
         e = raw[(a & ~0xFFFFF) + ((a & 0xFFFFF) >> 5)].astype(np.int64); e = np.where(a & 16, e >> 4, e & 15)
         return np.cumsum(d * (1 << e))
+
+    def play_steps(self, s: CardSample, n: int):
+        """Step through a forward loop like the chip: one running total, and the end frame's
+        exponent stays in use until playback leaves the first 16-sample frame of the loop."""
+        L = s.end - s.loop + 1; i = np.arange(n); a = np.where(i < s.frames, s.start + i, s.loop + (i - s.frames) % L)
+        raw = np.frombuffer(self.plain, np.uint8); d = raw[a].astype(np.int64); d[d > 127] -= 256
+        ea = np.where((i >= s.frames) & ((a >> 4) == (s.loop >> 4)), s.end, a); e = raw[(ea & ~0xFFFFF) + ((ea & 0xFFFFF) >> 5)].astype(np.int64); e = np.where(ea & 16, e >> 4, e & 15)
+        return np.cumsum(d << e)
 
     def lookup(self, wave: int, key: int):
         for lo, hi, s in self.waves[wave].zones:
@@ -79,7 +90,27 @@ def read(blob: bytes) -> Card:
                 if hi >= lo: z.append((lo, hi, s))
             lo = max(lo, hi + 1)
         c.waves.append(CardWave(r[:12].decode("ascii", "replace").rstrip(), z))
+    for b in range(size >> 20):                       # the block whose header says JV-1080/XP
+        h = b << 20; np_, pt = struct.unpack_from(">H", p, h + 0x66)[0], struct.unpack_from(">I", p, h + 0x8C)[0]
+        if p[h + 0x53] == 5 and 0 < np_ <= 256 and pt + 401 * np_ <= size: c.patches = [_unpack(p[pt + 401 * i:pt + 401 * i + 401]) for i in range(np_)]; c.tables += 401 * np_; break
     return c
+
+
+# bits per SysEx byte, in address order; two-nibble values are stored low nibble first
+_WC = "7" * 12 + "6" + "7" * 12 + "2777" + "4747" + "77777" + "2" + "37757" + "44" + "777" + "46" + "111111" + "7" + "44" + "2222" + "1321" + "4242" + "17"
+_WT = "12744" + "2124" + "37" + "77777" + "11112" + "57" * 12 + "31737272" * 2 + "775457444" + "7" * 10 + "37477737444" + "7" * 10 + "727437444" + "7" * 10 + "46777" + "2777"
+
+
+def _unpack(rec):
+    bits = np.unpackbits(np.frombuffer(rec, np.uint8), bitorder="little"); pos = 0
+    def block(widths, swap):
+        nonlocal pos
+        order = list(range(len(widths))); order[swap], order[swap + 1] = swap + 1, swap; out = [0] * len(widths)
+        for i in order: w = int(widths[i]); out[i] = int((bits[pos:pos + w] << np.arange(w)).sum()); pos += w
+        return out
+    common = block(_WC, 44); pos += 12; tones = []
+    for _ in range(4): tones.append(block(_WT, 3)); pos += 8
+    return common, tones
 
 
 def playback(card: Card, s: CardSample, synth_tone=True):

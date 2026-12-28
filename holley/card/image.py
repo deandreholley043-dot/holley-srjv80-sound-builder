@@ -35,15 +35,18 @@ class Wave:
     zones: list = field(default_factory=list)          # [(high key, sample index)]
 
 
-def table_bytes(n_samples, n_waves): return 18 * n_samples + 60 * n_waves
+PATCH, MAX_PATCHES = 401, 256
 
 
-def allocate(sizes, n_samples, n_waves):
+def table_bytes(n_samples, n_waves, n_patches=0): return 18 * n_samples + 60 * n_waves + PATCH * n_patches
+
+
+def allocate(sizes, n_samples, n_waves, n_patches=0):
     """Largest-first into the fullest block that still fits. -> (addresses, free bytes per block)
 
     Addresses are None for anything that does not fit.
     """
-    free = [PAYLOAD] * BLOCKS; free[-1] -= -(-table_bytes(n_samples, n_waves) // 32) * 32
+    free = [PAYLOAD] * BLOCKS; free[-1] -= -(-table_bytes(n_samples, n_waves, n_patches) // 32) * 32
     pos = [b * BLOCK + HEAD for b in range(BLOCKS)]; out = [None] * len(sizes)
     for i in sorted(range(len(sizes)), key=lambda i: (-sizes[i], i)):
         fit = [b for b in range(BLOCKS) if free[b] >= sizes[i]]
@@ -52,19 +55,20 @@ def allocate(sizes, n_samples, n_waves):
     return out, free
 
 
-def assemble(samples: list[Sample], waves: list[Wave], date: str) -> bytes:
+def assemble(samples: list[Sample], waves: list[Wave], date: str, number=100, patches=()) -> bytes:
     """Plain (unscrambled) image. Samples must already have addresses."""
     im = np.full(SIZE, 255, np.uint8)
     def put(a, b): im[a:a + len(b)] = np.frombuffer(bytes(b), np.uint8)
     be = lambda v, n: int(v).to_bytes(n, "big")
-    st = SIZE - 18 * len(samples); wt = st - 60 * len(waves)
+    st = SIZE - 18 * len(samples); wt = st - 60 * len(waves); pt = wt - PATCH * len(patches)
     for b in range(BLOCKS):
-        o = b * BLOCK; h = bytearray(192); h[0:32] = _ID; h[32:48] = b"CUS100".ljust(16, b"\0")
+        o = b * BLOCK; h = bytearray(192); h[0:32] = _ID; h[32:48] = (b"CUS%02d" % number).ljust(16, b"\0")
         h[48:58] = date.encode("ascii"); h[58:64] = b"\xff" * 6; h[0x40:0x42] = be(320, 2); h[0x44] = _NEXT[b]     # 320 = 32 kHz
         if b == 0: h[0x50:0x52] = b"\2\1"; h[0x60:0x62] = be(len(samples), 2); h[0x62:0x64] = be(len(waves), 2); h[0x80:0x84] = be(st, 4)
         elif b in (1, 2): h[0x80:0x84] = be(wt, 4)
         h[0x53] = _MODEL.get(b, 0)
         if b < 3: h[0x84:0x88] = be(wt, 4); h[0x8C:0x90] = h[0x90:0x94] = be(wt, 4)      # no patches or kits: empty tables
+        if b == 2 and patches: h[0x66:0x68] = be(len(patches), 2); h[0x8C:0x90] = h[0x90:0x94] = be(pt, 4)      # JV-1080/XP patch table
         put(o, h); put(o + 0xFD, bytes([b, 0, b]))
     for i, s in enumerate(samples):
         a = s.address; n = len(s.steps); put(a, s.steps.tobytes().ljust(s.size, b"\0"))
@@ -75,6 +79,7 @@ def assemble(samples: list[Sample], waves: list[Wave], date: str) -> bytes:
     for i, w in enumerate(waves):
         z = list(w.zones) + [(127, EMPTY)] * (MAX_ZONES - len(w.zones))
         put(wt + 60 * i, w.name.encode("ascii").ljust(NAME) + bytes(k for k, _ in z) + b"".join(be(s, 2) for _, s in z))
+    for i, r in enumerate(patches): put(pt + PATCH * i, r)
     return im.tobytes()
 
 
