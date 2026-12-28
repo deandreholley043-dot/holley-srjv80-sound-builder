@@ -81,6 +81,8 @@ class WaveView(QWidget):
                     i0, i1 = self.v0 // 256, (self.v0 + self.vn) // 256; lo, hi = (k[i0:i1, c] for k in self._peaks)
                 else: lo = hi = seg
                 e = np.unique((np.arange(w) * len(lo) / w).astype(int)); lo, hi = np.minimum.reduceat(lo, e), np.maximum.reduceat(hi, e)
+                # stretch each column to touch its neighbour so the line has no gaps
+                plo, phi = np.r_[lo[0], lo[:-1]], np.r_[hi[0], hi[:-1]]; lo, hi = np.minimum(lo, phi), np.maximum(hi, plo)
                 k = w / len(e)
                 for i, (a, b) in enumerate(zip(np.clip(lo, -1, 1), np.clip(hi, -1, 1))):
                     p.drawLine(QPointF(i * k, mid - a * amp + .5), QPointF(i * k, mid - b * amp - .5))

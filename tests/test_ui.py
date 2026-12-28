@@ -73,5 +73,10 @@ def test_every_style_and_field(ui):
     ui.wave._reset(); ui.wait(); assert a.recipe == Recipe(root=60, cents=a.recipe.cents)
 
 
+def test_buttons_ready_when_a_sound_is_preselected(ui):
+    assert ui.lib.ids() and ui.lib.b_loop.isEnabled() and ui.lib.b_exp.isEnabled() and ui.map.b_new.isEnabled()
+    ui.lib.q.setText("nothing matches"); assert not ui.lib.ids() and not ui.lib.b_loop.isEnabled()
+
+
 def test_import_errors_are_reported(ui, tmp_path):
     (tmp_path / "bad.wav").write_bytes(b"RIFFxxxxWAVEjunk"); ui.lib.import_paths([str(tmp_path / "bad.wav")]); ui.wait(lambda: not ui.busy); assert "bad.wav" in ui.errs.pop()[1] and len(ui.p.assets) == 7

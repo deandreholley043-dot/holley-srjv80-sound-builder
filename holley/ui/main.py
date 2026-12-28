@@ -364,7 +364,7 @@ class Library(QWidget):
                 for c, it in enumerate((cell("★" if a.favorite else "☆", WARN if a.favorite else MUTED), cell(a.name, data=a.id), cell(KINDS[a.sound_kind], MUTED), cell(root or "Unpitched", None if root else MUTED), cell(f"{a.seconds:.2f} s", MUTED), cell(fmt, MUTED), cell(*s))): self.t.setItem(i, c, it)
                 if a.id in keep: sm.select(self.t.model().index(i, 0), sm.SelectionFlag.Select | sm.SelectionFlag.Rows)
             self.t.verticalScrollBar().setValue(pos)
-        self.st.setCurrentIndex(0 if self.m.p.assets else 1); self.show_detail(); self.t.viewport().update()
+        self.st.setCurrentIndex(0 if self.m.p.assets else 1); self.show_detail(); self.t.viewport().update(); self.enable(self.m.busy is None); self.m.map.enable(self.m.busy is None)
 
     def _sel(self):
         ids = self.ids(); self.enable(self.m.busy is None)
