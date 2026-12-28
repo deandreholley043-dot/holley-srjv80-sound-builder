@@ -15,6 +15,7 @@ Version 0.1.0, stage 1. "Tested" means an automated test covers it.
 | FR-07 Drums | Basic | One sound per key, one-shot. No per-pad tuning or mute groups. |
 | FR-08 Storage | Done, tested | Relink exists in code but has no button yet. BIN library is stage 3. |
 | EQ, 27 effects, 8/12-bit, Curtis filters | Stage 2 | |
+| WAV-only chorus, reverb and delay | Stage 2 | Blocked from card builds; see Product decisions. |
 | Morphing (two loop styles depend on it) | Stage 2 | |
 | Patch editor, native effects, hardware profiles | Stage 3 | |
 | ROM build, BIN, SYX | Stage 3 | The app has no BIN export and no MIDI output. |
@@ -37,11 +38,20 @@ macOS is planned as one DMG per CPU type, ad-hoc signed and not notarized. The W
 | # | Conflict | Used so far | Needs a decision |
 | --- | --- | --- | --- |
 | 1 | PDF asks for a Windows installer plus ZIP and a Linux .deb; the build instructions ask for one file per system | One file per system | No |
-| 2 | Page 4 says not to add offline chorus, reverb or delay; the white paper (section 8) allows printing them | **Decided 2026-12-28 by the product owner:** the app never records chorus, reverb or delay into samples for the expansion card. The sample effects rack will not contain them. They are set as native effects on the synthesizer (stage 3). | No |
+| 2 | Page 4 says not to add offline chorus, reverb or delay; the white paper (section 8) allows printing them | **Decided**, see Product decisions below | No |
 | 3 | EQ range is +/-18 dB, Q 0.1-10 on page 4 and +/-12 dB, Q 0.2-12 in the white paper | Nothing built | Before stage 2 (plan: the wider gain range) |
 | 4 | The spec refers to `Holley_SRJV_Interface.html` and `Holley_SRJV_Master_Plan.html`; neither is in the package | Navigation follows the PDF page list | Send them if they still matter |
 | 5 | The PDF file name says v1.4, its cover says 1.5 | Treated as the same document | No |
 | 6 | The SR-JV80-99 and SR-JV80-10 ROM images behind the spec's measurements are not in the package | | Useful for stage 3 decoder checks, if you have the right to use them |
+
+## Product decisions (2026-12-28)
+
+1. Chorus, reverb and delay are never recorded into samples for the expansion card.
+2. They stay available in the software as optional effects for WAV processing and export, off by default and marked "WAV only".
+3. Card builds render from the original with WAV-only effects bypassed, and the build report says so. A stage 3 test must prove it.
+4. On the synthesizer, the Roland's native effects are used wherever the model supports them.
+5. All specified EQ, filter, morphing and Smart Loop functions are kept. The 27-effect catalog is unchanged; the WAV-only
+   effects are additions to it.
 
 ## Known limitations
 
