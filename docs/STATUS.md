@@ -27,7 +27,7 @@ Version 0.2.0: stages 1 and 3. Stage order is now 1, 3, hardware testing, 2. "Te
 | --- | --- |
 | G1 Ingest and analysis | Synthetic tests pass: 342 tones, C1-C7, at 32, 44.1 and 96 kHz. No recorded instruments tested. |
 | G2 Render and DSP | Resampler stopband better than 90 dB (tested). Effects not built. |
-| G3 Storage and ROM | Software tests pass, including limits, damage and swapped keys. Encoder noise on the synthetic multisample test: 44 to 60 dB. The 45 dB goal is missed by some bright or noisy sounds. |
+| G3 Storage and ROM | Software tests pass, including limits, damage and swapped keys. Encoder signal-to-noise on a 107-sound synthetic test: worst 44 dB, median 52 dB. The 45 dB goal is missed by some bright or noisy sounds. |
 | G4 Hardware | NOT TESTED on any synthesizer. |
 | G5 Cross-platform | Linux: built and self-tested on Ubuntu 24.04; Mint NOT TESTED. Windows and macOS: NOT BUILT until the GitHub workflow runs. GitHub tests on Windows Server 2025, not Windows 11. |
 | G6 Safe release | No hardware writes exist in this version. |
