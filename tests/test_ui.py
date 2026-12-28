@@ -80,3 +80,17 @@ def test_buttons_ready_when_a_sound_is_preselected(ui):
 
 def test_import_errors_are_reported(ui, tmp_path):
     (tmp_path / "bad.wav").write_bytes(b"RIFFxxxxWAVEjunk"); ui.lib.import_paths([str(tmp_path / "bad.wav")]); ui.wait(lambda: not ui.busy); assert "bad.wav" in ui.errs.pop()[1] and len(ui.p.assets) == 7
+
+
+def test_card_page(ui, tmp_path):
+    ui.lib.t.selectAll(); ui.lib.prep(); ui.wait(); ui.lib.batch_loops(); ui.wait(lambda: not ui.busy); ui.map.new(False); ui.wait(); ui.map.new(True); ui.wait()
+    r = ui.rom; ui.nav.setCurrentRow(3); ui.wait(lambda: r.free is not None); assert "KB used" in r.l_cap.text() and not ui.targets.button(4).isEnabled()
+    r.t.item(0, 2).setText("Keys Set One Two"); ui.wait(); assert ui.p.instruments[r.t.item(0, 0).data(Qt.UserRole)].card_name == "Keys Set One"
+    r.build_to(str(tmp_path / "c.bin")); ui.wait(lambda: not ui.busy and r.card is not None); assert (tmp_path / "c.bin").stat().st_size == 8 << 20 and (tmp_path / "c.report.txt").exists() and r.card.waves[0].name == "Keys Set One"
+    assert ui.target() == "card"; ui.engine.on(60); ui.engine.render(64); assert ui.engine.active == 1; ui.engine.panic()
+    r.w.selectRow(1); ui.wait(); ui.engine.on(36); [ui.engine.render(512) for _ in range(4)]; assert ui.engine.active == 1
+    r.t.item(0, 0).setCheckState(Qt.Unchecked); ui.wait(); assert r.stale and "changed" in r.l_w2.text()
+    r.open_file(str(tmp_path / "c.bin")); ui.wait(lambda: not ui.busy); assert r.w.rowCount() == 2
+    (tmp_path / "junk.bin").write_bytes(b"x" * 100); r.open_file(str(tmp_path / "junk.bin")); ui.wait(lambda: not ui.busy); assert ui.errs.pop()
+    ui.map.new(False); ui.p.instruments[ui.ins.id].zones.clear(); r.preview(); ui.wait(lambda: not ui.busy); assert r.i.item(0, 0).text() == "Fix"
+    ui.save(); assert len(Project.open(ui.p.folder).instruments) == 3

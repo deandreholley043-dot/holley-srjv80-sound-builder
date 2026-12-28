@@ -16,5 +16,10 @@ The app itself is GPL-3.0-or-later (see `LICENSE`). It bundles:
 
 No Roland samples, firmware or ROM data are included. All demo sounds are synthesized by `holley/tones.py`.
 
-Planned for stage 3: the FCE-DPCM encoder from [PythonBlue/SRJV](https://github.com/PythonBlue/SRJV) (GPL-3.0).
-None of its code is in this version.
+## Card format
+
+`holley/card/image.py` uses header constants, table layouts and the scrambling permutation from
+[PythonBlue/SRJV](https://github.com/PythonBlue/SRJV) (GPL-3.0, commit 8aba263), which credits hackyourlife for scrambling.
+The matching-exponent rule and level ceiling follow findings published in [chab/SRJV](https://github.com/chab/SRJV) (GPL-3.0).
+`tests/upstream/descramble.py` is PythonBlue's file, used only in tests. Nuked-SC55 (GPL-2.0) was read for reference;
+no code was taken from it.

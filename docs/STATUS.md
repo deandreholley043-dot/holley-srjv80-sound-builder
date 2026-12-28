@@ -1,6 +1,6 @@
 # Status against the handoff specification
 
-Version 0.1.0, stage 1. "Tested" means an automated test covers it.
+Version 0.2.0: stages 1 and 3. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
 
 ## Functional requirements
 
@@ -8,17 +8,18 @@ Version 0.1.0, stage 1. "Tested" means an automated test covers it.
 | --- | --- | --- |
 | FR-01 Import | Done, tested | RIFF WAV and SFZ. SF2 and RF64 are not supported. |
 | FR-02 Pitch | Done, tested | YIN with long-lag refinement. Low-octave ambiguity is flagged, not auto-corrected. |
-| FR-03 Loops | Done, tested; codec check open | Checks run on the rendered audio. Encoded (DPCM) closure needs stage 3. |
+| FR-03 Loops | Done, tested | Checked on the rendered audio and again on the encoded card data. |
 | FR-04 Mapping | Done, tested | Gaps and overlaps are reported. |
 | FR-05 Dual layer | Stage 2 | |
-| FR-06 Audition | Mostly done | A/B, morph and decoded-PCM targets arrive with stages 2 and 3. No scrubbing. |
+| FR-06 Audition | Mostly done | Decoded card preview works. A/B and morph arrive with stage 2. No scrubbing. |
 | FR-07 Drums | Basic | One sound per key, one-shot. No per-pad tuning or mute groups. |
-| FR-08 Storage | Done, tested | Relink exists in code but has no button yet. BIN library is stage 3. |
+| FR-08 Storage | Done, tested | Relink exists in code but has no button yet. BIN files can be opened and played. |
 | EQ, 27 effects, 8/12-bit, Curtis filters | Stage 2 | |
-| WAV-only chorus, reverb and delay | Stage 2 | Blocked from card builds; see Product decisions. |
+| WAV-only chorus, reverb and delay | Stage 2 | Card builds already strip these settings, with a test. |
 | Morphing (two loop styles depend on it) | Stage 2 | |
-| Patch editor, native effects, hardware profiles | Stage 3 | |
-| ROM build, BIN, SYX | Stage 3 | The app has no BIN export and no MIDI output. |
+| Patch editor, native effects, hardware profiles | Not built | Needed for patches on the card; waves are used from a user patch until then. |
+| ROM build and BIN | Done, tested in software | See `CARD_FORMAT.md`. |
+| SYX | Not built | The app has no MIDI output. |
 
 ## Release gates
 
@@ -26,7 +27,7 @@ Version 0.1.0, stage 1. "Tested" means an automated test covers it.
 | --- | --- |
 | G1 Ingest and analysis | Synthetic tests pass: 342 tones, C1-C7, at 32, 44.1 and 96 kHz. No recorded instruments tested. |
 | G2 Render and DSP | Resampler stopband better than 90 dB (tested). Effects not built. |
-| G3 Storage and ROM | WAV, SFZ and project parts tested. ROM not built. |
+| G3 Storage and ROM | Software tests pass, including limits, damage and swapped keys. Encoder noise on the synthetic multisample test: 44 to 60 dB. The 45 dB goal is missed by some bright or noisy sounds. |
 | G4 Hardware | NOT TESTED on any synthesizer. |
 | G5 Cross-platform | Linux: built and self-tested on Ubuntu 24.04; Mint NOT TESTED. Windows and macOS: NOT BUILT until the GitHub workflow runs. GitHub tests on Windows Server 2025, not Windows 11. |
 | G6 Safe release | No hardware writes exist in this version. |
@@ -48,7 +49,7 @@ macOS is planned as one DMG per CPU type, ad-hoc signed and not notarized. The W
 
 1. Chorus, reverb and delay are never recorded into samples for the expansion card.
 2. They stay available in the software as optional effects for WAV processing and export, off by default and marked "WAV only".
-3. Card builds render from the original with WAV-only effects bypassed, and the build report says so. A stage 3 test must prove it.
+3. Card builds render from the original with WAV-only effects bypassed, and the build report says so. Proven by `test_wav_only_effects_never_reach_a_card`.
 4. On the synthesizer, the Roland's native effects are used wherever the model supports them.
 5. All specified EQ, filter, morphing and Smart Loop functions are kept. The 27-effect catalog is unchanged; the WAV-only
    effects are additions to it.

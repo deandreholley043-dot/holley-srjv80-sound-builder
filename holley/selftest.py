@@ -27,9 +27,13 @@ def checks(progress=lambda i, n: True):
         f = pitch(y, 48000)["f0"]; assert abs(f - 261.63) < .5 and not e.error; return f"C4 measured {f:.2f} Hz, {len(y) / 48000 / t:.0f}x faster than real time"
     def store():
         p = S["p"]; p.save(); q = Project.open(p.folder); assert q.verify() == [] and q.assets == p.assets; return "saved and reopened unchanged"
+    def card():
+        from .card import build, Options
+        p = S["p"]; I = Instrument("c", "Self test", p.auto_map([a.id for a in p.assets.values() if a.recipe.pitched])); r, _ = build(p, T / "t.bin", Options(date="2026-01-01"), instruments=[I])
+        assert r["verified"] and (T / "t.bin").stat().st_size == 8 << 20; return f"{r['used_percent']}% used, checks passed, SHA-256 {r['bin_sha256'][:12]}"
     def drivers():
         import sounddevice as sd, rtmidi; return f"{sd.get_portaudio_version()[1].split(',')[0]}, {len(Engine.devices())} outputs, {len(MidiIn.ports())} MIDI inputs"
-    T_ = [("Import and pitch detection", imp), ("Smart Loop", loop), ("WAV and SFZ export", export), ("Playback engine", play), ("Project storage", store), ("Audio and MIDI libraries", drivers)]
+    T_ = [("Import and pitch detection", imp), ("Smart Loop", loop), ("WAV and SFZ export", export), ("Playback engine", play), ("Project storage", store), ("Card image build and decode", card), ("Audio and MIDI libraries", drivers)]
     for i, (n, f) in enumerate(T_):
         if not progress(i, len(T_)): break
         try: out.append((n, True, f()))
@@ -49,7 +53,7 @@ def run(path):
                 while time.time() - t < secs and not until(): app.processEvents(); time.sleep(.005)
                 assert until(), "timed out"
             w.lib.demo(); pump(lambda: len(w.p.assets) == 7 and not w.busy); w.select(next(k for k, a in w.p.assets.items() if "Organ" in a.name)); w.wave.find(); pump(lambda: not w.busy); assert w.cur.loop_state == "passed"
-            for i in range(4): w.nav.setCurrentRow(i); pump(lambda: not w.jobs)
+            for i in range(w.nav.count()): w.nav.setCurrentRow(i); pump(lambda: not w.jobs)
             assert not w.grab().isNull(); w.b_keys.setChecked(False); assert w.dock.isHidden(); w.close(); r.append(("Interface", True, f"Qt platform {app.platformName()}"))
         except Exception as e: r.append(("Interface", False, f"{e!r} {traceback.format_exc()[-400:]}"))
     ok = all(x[1] for x in r)

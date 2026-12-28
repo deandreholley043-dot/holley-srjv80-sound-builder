@@ -75,6 +75,8 @@ class Instrument:
     name: str
     zones: list = field(default_factory=list)
     drum: bool = False
+    on_card: bool = True
+    card_name: str = ""          # up to 12 characters; empty = use the name
 
 
 def _make(cls, d):

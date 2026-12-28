@@ -16,6 +16,7 @@ from ..recipe import Recipe, RATES, carry_loop, out_rate, publish_audio, rendere
 from ..wavio import write_wav, quantize
 from . import theme
 from .theme import MINT, ERR, WARN, MUTED, TEXT
+from .cardpage import CardPage
 from .widgets import WaveView, SeamView, SpectrumView, MapView, Piano
 
 log = logging.getLogger("holley")
@@ -112,20 +113,20 @@ class Main(QMainWindow):
         V.addLayout(row(label("Holley SR-JV80 Sound Builder", "title"), self.l_proj, QWidget(), stretch=False)); top = V.itemAt(0).layout(); top.setStretch(2, 1)
         for w in (self.b_undo, self.b_redo, self.b_file, self.b_keys): top.addWidget(w)
         mid = QHBoxLayout(); mid.setSpacing(14); V.addLayout(mid, 1); self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setFixedWidth(190); self.nav.setAccessibleName("Pages"); mid.addWidget(self.nav)
-        self.stack = QStackedWidget(); mid.addWidget(self.stack, 1); self.lib, self.wave, self.map, self.sett = Library(self), WavePage(self), MapPage(self), SettingsPage(self)
-        for t, w in (("Sample library", self.lib), ("Wave & pitch analyzer", self.wave), ("Multisample mapping", self.map), ("Settings & QA", self.sett)):
+        self.stack = QStackedWidget(); mid.addWidget(self.stack, 1); self.lib, self.wave, self.map, self.sett = Library(self), WavePage(self), MapPage(self), SettingsPage(self); self.rom = CardPage(self)
+        for t, w in (("Sample library", self.lib), ("Wave & pitch analyzer", self.wave), ("Multisample mapping", self.map), ("ROM build & capacity", self.rom), ("Settings & QA", self.sett)):
             self.nav.addItem(t); w.setObjectName("page"); self.stack.addWidget(w)
         self.nav.currentRowChanged.connect(self._page)
         # keyboard dock
         self.dock = QFrame(); self.dock.setObjectName("card"); d = QVBoxLayout(self.dock); d.setContentsMargins(10, 8, 10, 8); d.setSpacing(6); self.targets = QButtonGroup(self); tb = []
         for i, (k, t, tip) in enumerate((("original", "Original", "The untouched recording"), ("processed", "Processed", "With your edits and loop"),
-                                         ("final", "Final WAV", "Exactly what a 24-bit export contains"), ("instrument", "Instrument", "The mapped instrument, across the keyboard"))):
+                                         ("final", "Final WAV", "Exactly what a 24-bit export contains"), ("instrument", "Instrument", "The mapped instrument, across the keyboard"), ("card", "Card", "Decoded from the card image. Build or preview a card first."))):
             b = QPushButton(t); b.setCheckable(True); b.setToolTip(tip); b.key = k; self.targets.addButton(b, i); tb.append(b)
-        self.targets.button(1).setChecked(True); self.targets.idClicked.connect(lambda _: self.audition())
-        self.vel = QSlider(Qt.Horizontal, minimum=1, maximum=127, value=100); self.vel.setFixedWidth(76); self.vel.setAccessibleName("Velocity"); self.l_vel = label("Velocity 100", "muted"); self.l_vel.setFixedWidth(78); self.vel.valueChanged.connect(lambda v: self.l_vel.setText(f"Velocity {v}"))
-        self.vol = QSlider(Qt.Horizontal, minimum=0, maximum=100, value=int(self.st.value("volume", 70))); self.vol.setFixedWidth(76); self.vol.setAccessibleName("Volume"); self.vol.valueChanged.connect(self._volume)
-        self.c_match = QCheckBox("Match levels"); self.c_match.setToolTip("Play every target at the same loudness for a fair comparison"); self.c_match.toggled.connect(lambda _: self.audition())
-        self.b_sus = QPushButton("Sustain"); self.b_sus.setCheckable(True); self.b_sus.toggled.connect(self.engine.sustain); self.l_note = label("", "muted"); self.l_note.setMinimumWidth(90)
+        self.targets.button(1).setChecked(True); self.targets.button(4).setEnabled(False); self.targets.idClicked.connect(lambda _: self.audition())
+        self.vel = QSlider(Qt.Horizontal, minimum=1, maximum=127, value=100); self.vel.setFixedWidth(64); self.vel.setAccessibleName("Velocity"); self.l_vel = label("Velocity 100", "muted"); self.l_vel.setFixedWidth(78); self.vel.valueChanged.connect(lambda v: self.l_vel.setText(f"Velocity {v}"))
+        self.vol = QSlider(Qt.Horizontal, minimum=0, maximum=100, value=int(self.st.value("volume", 70))); self.vol.setFixedWidth(64); self.vol.setAccessibleName("Volume"); self.vol.valueChanged.connect(self._volume)
+        self.c_match = QCheckBox("Match"); self.c_match.setAccessibleName("Match levels"); self.c_match.setToolTip("Play every target at the same loudness for a fair comparison"); self.c_match.toggled.connect(lambda _: self.audition())
+        self.b_sus = QPushButton("Sustain"); self.b_sus.setCheckable(True); self.b_sus.toggled.connect(self.engine.sustain); self.l_note = label("", "muted"); self.l_note.setMinimumWidth(70)
         d.addLayout(row(label("Play", "muted"), *tb, QWidget(), self.l_note, self.l_vel, self.vel, label("Volume", "muted"), self.vol, self.c_match, self.b_sus, button("Stop", self.stop_notes, tip="Fade out all notes (Esc)"), button("Panic", self.panic, tip="Cut all sound at once"), stretch=False, space=7))
         d.itemAt(0).layout().setStretch(5, 1); self.piano = Piano(); self.piano.note_on.connect(lambda n: self.play(n, "ui")); self.piano.note_off.connect(lambda n: self.engine.off(n, "ui"))
         lo, hi = button("◀", lambda: self.piano.shift(-1), tip="Lower octave"), button("▶", lambda: self.piano.shift(1), tip="Higher octave")
@@ -162,11 +163,11 @@ class Main(QMainWindow):
     def _cancel(self):
         if self.busy: self.busy.cancel = True; self.say("Cancelling…", WARN)
     def _enable(self):
-        b = self.busy is None; self.b_undo.setEnabled(b and bool(self.undo_)); self.b_redo.setEnabled(b and bool(self.redo_)); self.b_file.setEnabled(b); self.lib.enable(b); self.map.enable(b)
+        b = self.busy is None; self.b_undo.setEnabled(b and bool(self.undo_)); self.b_redo.setEnabled(b and bool(self.redo_)); self.b_file.setEnabled(b); self.lib.enable(b); self.map.enable(b); self.rom.enable(b)
 
     # ---------------------------------------------------------------- project
     def use_project(self, p):
-        self.panic(); self.p = p; self.cur = self.ins = None; self.undo_.clear(); self.redo_.clear(); self.l_proj.setText(p.name); self.piano.clear()
+        self.panic(); self.p = p; self.cur = self.ins = None; self.undo_.clear(); self.redo_.clear(); self.targets.button(1).setChecked(True); self.rom.reset(); self.l_proj.setText(p.name); self.piano.clear()
         self.ins = next(iter(p.instruments.values()), None); self.st.setValue("last_project", str(p.folder))
         with QSignalBlocker(self.b_keys): self.b_keys.setChecked(bool(p.settings.get("keyboard", True)))
         self._keyboard_ui(); self.refresh(); self._enable(); self.nav.setCurrentRow(0); ids = list(p.assets)
@@ -218,7 +219,7 @@ class Main(QMainWindow):
         if state: a.loop_state = state
         self.changed(); self.wave.reload(True)
 
-    def refresh(self): self.lib.refill(); self.map.refill()
+    def refresh(self): self.lib.refill(); self.map.refill(); self.rom.refill()
     def select(self, aid):
         self.cur = self.p.assets.get(aid) if aid else None; self.lib.show_detail(); self.wave.reload(); self._enable()
         if self.cur and self.cur.recipe.pitched: self.piano.reveal(self.cur.recipe.root)
@@ -226,8 +227,9 @@ class Main(QMainWindow):
     def _page(self, i):
         self.stack.setCurrentIndex(i)
         if i == 2 and self.ins and self.ins.zones: self.targets.button(3).setChecked(True); self.audition()
-        elif i in (0, 1) and self.targets.checkedId() == 3: self.targets.button(1).setChecked(True); self.audition()
-        if i == 3: self.sett.fill()
+        elif i in (0, 1) and self.targets.checkedId() in (3, 4): self.targets.button(1).setChecked(True); self.audition()
+        if i == 3: self.rom.shown()
+        if i == 4: self.sett.fill()
 
     # ---------------------------------------------------------------- playing
     def target(self): return self.targets.checkedButton().key
@@ -237,7 +239,7 @@ class Main(QMainWindow):
         p, a, tgt, match, ins = self.p, self.cur, self.target(), self.c_match.isChecked(), copy.deepcopy(self.ins)
         rev = self._aud = getattr(self, "_aud", 0) + 1; cur = replace(a.recipe) if a else None
         rec = {k: replace(v.recipe) for k, v in p.assets.items()}
-        self.piano.root = a.recipe.root if a and a.recipe.pitched and tgt != "instrument" else None
+        self.piano.root = a.recipe.root if a and a.recipe.pitched and tgt not in ("instrument", "card") else None
         self.piano.zones = {k for z in ins.zones for k in range(z.lo, z.hi + 1)} if tgt == "instrument" and ins else None; self.piano.update()
 
         def make(a, r, tgt, drum=False):
@@ -255,6 +257,7 @@ class Main(QMainWindow):
             return Sound.make(y, rate, r.root + r.cents / 100, style, s, e, track=r.pitched, gain=g, hold=drum)
 
         def work(_):
+            if tgt == "card": return self.rom.zones()
             if tgt == "instrument":
                 if not ins: return []
                 c = {}
@@ -310,7 +313,7 @@ class Main(QMainWindow):
         hot = e.clips != getattr(self, "_clips", 0); self._clips = e.clips
         if hot: self._hot = 30
         self._hot = max(0, getattr(self, "_hot", 0) - 1); self.l_note.setText(txt + ("  CLIPPING" if self._hot else "")); self.l_note.setStyleSheet(f"color:{ERR if self._hot else MUTED}")
-        if self.stack.currentIndex() == 1: self.wave.cursor(e.cursor if e.active and self.target() != "instrument" else -1)
+        if self.stack.currentIndex() == 1: self.wave.cursor(e.cursor if e.active and self.target() not in ("instrument", "card") else -1)
         if e.stream is None and e.error and self.l_audio.text() != "No audio output": self._aud_label()
 
     # ---------------------------------------------------------------- window events
@@ -699,7 +702,7 @@ class SettingsPage(QWidget):
         self.a4 = QDoubleSpinBox(minimum=400, maximum=480, decimals=1, suffix=" Hz", keyboardTracking=False); self.a4.valueChanged.connect(self._a4); V.addWidget(card(label("Tuning reference", "h"), row(label("A4", "muted"), self.a4), label("Applies to sounds you import from now on.", "muted")))
         self.qa = label("", "muted", True); self.qa.setTextInteractionFlags(Qt.TextSelectableByMouse); V.addWidget(card(label("Checks", "h"), row(button("Run self-test", self.test), button("Verify original recordings", self.verify)), self.qa))
         V.addWidget(card(label("About", "h"), label(f"{APP_NAME} {__version__}, audio processing version {DSP_VERSION}, Python {platform.python_version()}\nFree software under the GNU GPL version 3. Works offline and sends nothing anywhere.\n"
-            "Not in this version yet: Wave A/B layering and morphing, EQ and effects, Curtis filters, patch editing, and ROM (BIN) building. Playback here is a software preview, not proof of how a Roland synthesizer will sound. Not affiliated with Roland.", "muted", True), row(button("Open log folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))))); V.addStretch(1)
+            "Not in this version yet: Wave A/B layering and morphing, EQ and effects, Curtis filters, and patch editing. Card images pass software checks but have not been tested on a synthesizer. Playback here is a preview, not proof of how a Roland will sound. Not affiliated with Roland.", "muted", True), row(button("Open log folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))))); V.addStretch(1)
     def fill(self):
         s = self.m.st; self.dev.clear(); self.dev.addItem("System default", ""); [self.dev.addItem(n, n) for _, n in Engine.devices()]; self.dev.setCurrentIndex(max(0, self.dev.findData(s.value("audio_device", "")))); self.blk.setCurrentIndex(max(0, self.blk.findData(int(s.value("block", 512))))); self.mid.clear(); self.mid.addItem("Off", ""); [self.mid.addItem(p, p) for p in MidiIn.ports()]; self.mid.setCurrentIndex(max(0, self.mid.findData(self.m.midi.name)))
         with QSignalBlocker(self.a4): self.a4.setValue(self.m.p.settings["a4"])
