@@ -37,7 +37,7 @@ macOS is planned as one DMG per CPU type, ad-hoc signed and not notarized. The W
 | # | Conflict | Used so far | Needs a decision |
 | --- | --- | --- | --- |
 | 1 | PDF asks for a Windows installer plus ZIP and a Linux .deb; the build instructions ask for one file per system | One file per system | No |
-| 2 | Page 4 says not to add offline chorus, reverb or delay; the white paper (section 8) allows printing them | Nothing built | Before stage 2 |
+| 2 | Page 4 says not to add offline chorus, reverb or delay; the white paper (section 8) allows printing them | **Decided 2026-12-28 by the product owner:** the app never records chorus, reverb or delay into samples for the expansion card. The sample effects rack will not contain them. They are set as native effects on the synthesizer (stage 3). | No |
 | 3 | EQ range is +/-18 dB, Q 0.1-10 on page 4 and +/-12 dB, Q 0.2-12 in the white paper | Nothing built | Before stage 2 (plan: the wider gain range) |
 | 4 | The spec refers to `Holley_SRJV_Interface.html` and `Holley_SRJV_Master_Plan.html`; neither is in the package | Navigation follows the PDF page list | Send them if they still matter |
 | 5 | The PDF file name says v1.4, its cover says 1.5 | Treated as the same document | No |
