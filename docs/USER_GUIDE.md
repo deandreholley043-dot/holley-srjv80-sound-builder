@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.5.0. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.6.0. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -45,6 +45,48 @@ so adjust **Level (TVA)** times 2 and 3 by ear with **Live edit**.
 - The highest notes die away too fast to need a loop, so they play once.
 - The held tone is steadier than a real piano's. A later loop start sounds more natural and uses more card space;
   **Find loops** in the analyzer offers up to three choices.
+
+## Make a drum and percussion kit
+
+Select the drum sounds in **Sample library**, open **Multisample mapping**, and choose **New drum kit**. The app reads each
+file name and puts the drum on its General MIDI key, so every kit has the same layout.
+
+| Keys (C4 = 60) | | |
+| --- | --- | --- |
+| B1 (35) Bass drum 2 | F3 (53) Ride bell | B4 (71) Short whistle |
+| C2 (36) Bass drum 1 | F#3 (54) Tambourine | C5 (72) Long whistle |
+| C#2 (37) Side stick | G3 (55) Splash | C#5 (73) Short guiro |
+| D2 (38) Snare 1 | G#3 (56) Cowbell | D5 (74) Long guiro |
+| D#2 (39) Hand clap | A3 (57) Crash 2 | D#5 (75) Claves |
+| E2 (40) Snare 2 | A#3 (58) Vibraslap | E5 (76) High wood block |
+| F2 (41) Low floor tom | B3 (59) Ride 2 | F5 (77) Low wood block |
+| F#2 (42) Closed hi-hat | C4 (60) High bongo | F#5 (78) Mute cuica |
+| G2 (43) High floor tom | C#4 (61) Low bongo | G5 (79) Open cuica |
+| G#2 (44) Pedal hi-hat | D4 (62) Mute conga | G#5 (80) Mute triangle |
+| A2 (45) Low tom | D#4 (63) High conga | A5 (81) Open triangle |
+| A#2 (46) Open hi-hat | E4 (64) Low conga | A#5 (82) Shaker |
+| B2 (47) Low-mid tom | F4 (65) High timbale | B5 (83) Jingle bell |
+| C3 (48) High-mid tom | F#4 (66) Low timbale | C6 (84) Bell tree |
+| C#3 (49) Crash 1 | G4 (67) High agogo | C#6 (85) Castanets |
+| D3 (50) High tom | G#4 (68) Low agogo | D6 (86) Mute surdo |
+| D#3 (51) Ride 1 | A4 (69) Cabasa | D#6 (87) Open surdo |
+| E3 (52) China cymbal | A#4 (70) Maracas |  |
+
+- **Names:** common words and short forms work, such as `Kick`, `BD`, `SD`, `HH open`, `Conga mute`. Unknown names go from E6
+  up and are listed, so you can pick the right drum from the menu.
+- **Several takes:** some drums have two keys, such as Snare 1 and Snare 2. Further takes go on the same key of kit B, C and so on.
+- **Strengths:** `Snare soft` and `Snare hard` become velocity layers in the app and in SFZ.
+- **Mute groups:** a closed hi-hat stops an open one. Triangle, whistle, guiro, cuica and surdo pairs do the same.
+- **Channel 10:** notes arriving on MIDI channel 10 always play the drum kit; other channels play whatever you are working on.
+
+**On the synthesizer** a kit becomes a **Rhythm Set**. It always plays on Part 10, which listens to MIDI channel 10 unless you
+changed it, so use a Performance and not a single patch. A Rhythm Set covers B1 to D7 with one sound per key. It cannot switch
+by velocity, so only the hardest hit goes on the card. The package holds a file to hear each kit and a file that overwrites a
+USER rhythm set. There are two USER rhythm sets. In the patch editor, the **Synth** menu can send a kit, or write it after a
+confirmation and backup.
+
+Rhythm Sets are available for the XP-30 and JV-1080. For the other models the layout is not confirmed, so the app will not
+send one. Kits made before version 0.6.0 keep working as patches.
 
 ## Four-tone patch editor
 

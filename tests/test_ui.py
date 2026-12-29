@@ -205,3 +205,17 @@ def test_new_piano_button_and_undo(ui):
     ui.goto(ui.map); ui.map.b_pno.click(); ui.wait(lambda: not ui.busy, 60); a = ui.p.assets[i]; assert a.recipe.loop_style == "piano" and a.loop_state == "passed" and [(z.lo, z.hi, z.lovel, z.hivel) for z in ui.ins.zones] == [(0, 127, 1, 127)]
     q = list(ui.p.patches.values())[-1]; assert [q.t(t, "on") for t in range(4)] == [1, 1, 1, 0] and "3 velocity" in ui.l_status.text(); ui.wait(); ui.engine.on(64); ui.engine.render(480); assert ui.engine.active == 1
     ui.goto(ui.pat); ui.wait(); ui.pat.layers(0, 4); assert [ui.pat.cur.t(t, "on") for t in range(4)] == [1] * 4; ui.undo(); ui.undo(); ui.wait(); assert not ui.p.patches and ui.p.assets[i].recipe == before
+
+
+def test_drum_kit_button_channel_ten_and_synth(ui):
+    from holley.midi.sim import SimXP30
+    from holley.patch import rhythm
+    from holley.ui.patchpage import KitDialog
+    ui.lib.t.clearSelection(); from PySide6.QtCore import QItemSelectionModel as M
+    for r in range(ui.lib.t.rowCount()):
+        if any(k in ui.lib.t.item(r, 1).text() for k in ("Kick", "Snare", "Hat")): ui.lib.t.selectionModel().select(ui.lib.t.model().index(r, 0), M.Select | M.Rows)
+    ui.goto(ui.map); ui.map.b_drum.click(); ui.wait(); assert [z.lo for z in ui.ins.zones] == [36, 38, 42] and ui.map.kd.isVisibleTo(ui.map) and not ui.map.hi.isVisibleTo(ui.map); ui.map.t.selectRow(2); ui.map.d_key.setCurrentIndex(ui.map.d_key.findData(46)); ui.map.d_key.activated.emit(0); ui.wait(); assert sorted(z.lo for z in ui.ins.zones) == [36, 38, 46]
+    ui.map.t.selectRow(0); ui.map.dz["pan"].setValue(-30); ui.wait(); assert ui.ins.zones[0].pan == -30; ui.goto(ui.lib); ui.wait(); ui.engine.render(64); assert len(ui.engine.kit) == 3 and len(ui.engine.zones) <= 1; ui.midi.handle([0x99, 36, 100]); ui.engine.render(64); assert ui.engine.active == 1
+    m, s = ui, SimXP30(); m.link.sleep = lambda x: None; m.link.timeout = .4; s.reply = m.link.feed; m.out.port = m.midi.port = type("Port", (), {k: (lambda self, *a: None) for k in ("close_port", "delete", "cancel_callback")})(); m.link._send = m.out.send = s.receive; m._enable()
+    ui.goto(ui.pat); ui.wait(); ui.pat.send_kit(); ui.wait(lambda: not ui.busy); assert s.rhythm(rhythm.TEMP)[1][46][0] == 1; d = KitDialog(ui.pat, "x"); assert not d.go.isEnabled(); d.c.setChecked(True); d.s.setValue(2); assert not d.go.isEnabled()
+    ui.pat.write_kit_confirmed(2); ui.wait(lambda: not ui.busy); assert s.rhythm(rhythm.user(2))[1][36][0] == 1 and s.errors == [] and not s.rhythm(rhythm.user(1))[1][36][0]

@@ -58,9 +58,9 @@ def kind_of(p, ins):
 
 def from_instrument(p, ins, number):
     """One patch per instrument: each velocity layer gets its own tone (first four)."""
-    from ..card.build import velocity_layers
+    from ..card.build import card_layers
     q = Patch.new(ins.card_name or ins.name); com, ton = TEMPLATES[kind_of(p, ins)]; q.set(**com)
-    L = velocity_layers(ins.zones)
+    L = card_layers(ins)
     for i, (lo, hi, _) in enumerate(L[:4]): q.tone(i, on=1, group=2, group_id=number, vel_lo=lo, vel_hi=hi, **ton); q.links[i] = [ins.id, i]
     if any(p.assets[z.asset].recipe.tail for z in ins.zones if z.asset in p.assets): fade_out(q)
     return q, len(L)

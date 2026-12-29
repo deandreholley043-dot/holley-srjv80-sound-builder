@@ -1,6 +1,6 @@
-# Test report, version 0.5.0 (2026-12-29)
+# Test report, version 0.6.0 (2026-12-29)
 
-201 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
+253 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
 
 | Requirement | Result | How |
 | --- | --- | --- |
@@ -9,11 +9,13 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | One-off comparison, not part of the 201 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 253 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |
 | Combined WAV to card | Pass | Printed WAV was built into a BIN and verified by the separate reader |
+| Drum names to keys | Pass | 43 names checked, plus repeats, numbering and strengths |
+| Rhythm Sets | Pass, simulated | Roland's two printed examples reproduced; kit of over 30 drums built, exported and read back; writes need confirmation and a checked backup |
 | Existing features | Pass | All earlier tests still run |
 | Linux AppImage | Built, self-test passed | Ubuntu 24.04 |
 | Windows EXE | NOT BUILT | Needs the GitHub repository |

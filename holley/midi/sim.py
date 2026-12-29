@@ -1,6 +1,6 @@
 """A stand-in XP-30 that follows the rules in Roland's manual strictly. For tests; it proves nothing about real hardware."""
 from __future__ import annotations
-from ..patch import syx
+from ..patch import rhythm, syx
 from ..patch.params import blank_common, blank_tone
 
 
@@ -21,6 +21,11 @@ class SimXP30:
                 self.sizes[syx.linear(a)] = n
                 for i, b in enumerate(d[:n]): self.mem[syx.linear(a) + i] = b
 
+        for w in (rhythm.TEMP, rhythm.user(1), rhythm.user(2)):
+            for (a, n), d in zip(rhythm.blocks(w), [list(b"Factory kit ")] + [list(rhythm.BLANK) for _ in rhythm.KEYS]):
+                self.sizes[syx.linear(a)] = n; self.mem.update({syx.linear(a) + i: b for i, b in enumerate(d)})
+
+    def rhythm(self, w): d = [[self.mem[syx.linear(a) + i] for i in range(n)] for a, n in rhythm.blocks(w)]; return d[0], dict(zip(rhythm.KEYS, d[1:]))
     def patch(self, w): d = [[self.mem[syx.linear(a) + i] for i in range(n)] for a, n in syx.blocks(w, self.common)]; return d[0], d[1:]
 
     def receive(self, m):
@@ -45,7 +50,7 @@ class SimXP30:
             d = m[9:-2]
             if len(d) > 128: self.errors.append("packet over 128 bytes"); return
             if any(a + i not in self.mem for i in range(len(d))): self.errors.append(f"unknown address {a:X}"); return
-            if a >= syx.linear((0x11, 0, 0, 0)) and self.exclusive_protect: return
+            if a >= syx.linear((0x10, 0, 0, 0)) and self.exclusive_protect: return
             for i, b in enumerate(d): self.mem[a + i] = b
 
 

@@ -1,6 +1,6 @@
 # Holley SR-JV80 Sound Builder
 
-Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.5.0 adds piano loops and one-step piano setup.
+Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.6.0 adds a drum and percussion auto-map.
 
 ## What works now
 
@@ -15,6 +15,7 @@ Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. V
 - Four-tone patch editor: four panels side by side, draggable envelopes, mute, solo, copy, and editing several tones at once.
 - MIDI: identify the synth, get and back up patches, live edit, and write to USER memory after a confirmation and backup.
 - Combine two sounds into one new WAV for the card.
+- New drum kit: recognises drums by name, puts them on General MIDI keys, and exports a Rhythm Set for channel 10.
 - New piano: finds the pitch, loops each note, maps the keys and makes velocity layers in one step.
 - SYX import and export, as single patches or a USER bank.
 - One-click package: BIN, SYX, dry WAV, SFZ, CSV map, editable project and a report with installation steps.

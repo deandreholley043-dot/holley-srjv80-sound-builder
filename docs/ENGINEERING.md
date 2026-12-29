@@ -1,4 +1,4 @@
-# Engineering specification, version 0.5.0
+# Engineering specification, version 0.6.0
 
 ## Modules
 
@@ -55,6 +55,20 @@ offered, each moved slightly to avoid a moment when the strings cancel.
 
 `holley/piano.py`: setup, strength order, and root correction. A file name overrides a detected root only when at least three
 notes agree with their names and the detected note is missing or off by whole octaves.
+
+## Drum kits and Rhythm Sets
+
+`holley/drums.py` recognises names and assigns keys. `holley/patch/rhythm.py` builds and reads Rhythm Sets.
+
+| Item | Value | Source |
+| --- | --- | --- |
+| Temporary, USER 1, USER 2 | `02 09 00 00`, `10 40 00 00`, `10 41 00 00` | XP-30 Owner's Manual |
+| Notes | Keys 35 to 98 at offsets `23 00` to `62 00`, 58 bytes each; name 12 bytes | XP-30 Owner's Manual |
+| Order of the 58 values | As in table 1-4-2 | JV-1080 manual, public transcription. Its two printed examples are reproduced in the tests |
+| Channel | Part 10 is always the drum part, set to channel 10 at the factory | XP-30 Owner's Manual |
+
+Each drum is its own card wave with root C4, and the Rhythm Set plays it at C4. Assumed, not confirmed on hardware: C4 means the
+wave's own pitch, and long no-sustain envelope stages let the wave ring to its end.
 
 ## Project file
 

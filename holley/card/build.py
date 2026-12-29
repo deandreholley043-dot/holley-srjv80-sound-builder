@@ -47,6 +47,7 @@ class _Prep:                       # one card sample before placement
     name: str; asset: str; x: np.ndarray; loop: tuple | None; root: int; fine: int; expected: float | None; gain_db: float = 0.0
 
 
+def short_name(s): return s.encode("ascii", "replace").decode().replace("?", "_")[:image.NAME].rstrip()
 def card_name(ins, suffix=""):
     s = (ins.card_name or ins.name).encode("ascii", "replace").decode().replace("?", "_"); return (s[:image.NAME - len(suffix)].rstrip() + suffix)
 
@@ -59,6 +60,13 @@ def velocity_layers(zones):
         if out and [id(z) for z in out[-1][2]] == [id(z) for z in k]: out[-1] = (out[-1][0], b - 1, k)
         else: out.append((a, b - 1, k))
     return [o for o in out if o[2]]
+
+
+def card_layers(ins):
+    """What becomes one card wave each: (low velocity, high velocity, zones)."""
+    if not ins.rhythm: return velocity_layers(ins.zones)
+    from ..drums import top_layers
+    return [(1, 127, [z]) for z in top_layers(ins)]
 
 
 def card_recipe(a) -> Recipe:
@@ -141,21 +149,26 @@ def plan(p, opt=None, progress=lambda i, n: True, instruments=None):
             issues.append(Issue("note", ", ".join(q.name for q in qs[:3]) + (f" and {len(qs) - 3} more" if len(qs) > 3 else ""), f"Turned down {-db(f):.1f} dB together so the synth does not clip."))
     waves, order, seen, use, owners = [], [], {}, [], []      # owners[n]: every project sound stored as card sample n
     for i in ins:
-        layers = velocity_layers(i.zones)
+        layers = card_layers(i)
         if not layers: issues.append(Issue("error", i.name, "The instrument has no zones.")); continue
-        if len(layers) > 4: issues.append(Issue("warning", i.name, f"{len(layers)} velocity layers, but one patch can switch between only 4."))
+        if i.rhythm:
+            n = len(i.zones) - len(layers); out = [note_name(z.lo) for *_, (z,) in layers if not 35 <= z.lo <= 98]
+            if n: issues.append(Issue("warning", i.name, f"A Rhythm Set plays one sound per key, so {n} softer layer{'s' * (n != 1)} stayed off the card. The hardest hit is used."))
+            if out: issues.append(Issue("warning", i.name, f"A Rhythm Set covers B1 to D7, so these keys will not play: {', '.join(out)}."))
+        elif len(layers) > 4: issues.append(Issue("warning", i.name, f"{len(layers)} velocity layers, but one patch can switch between only 4."))
         elif len(layers) > 1: issues.append(Issue("note", i.name, f"Card waves cannot switch by velocity, so this became {len(layers)} waves. The report lists the velocity range to set for each patch tone."))
         for n, (v0, v1, zs) in enumerate(layers):
-            zs = sorted(zs, key=lambda z: z.lo); nm = card_name(i, f" v{n + 1}" if len(layers) > 1 else "")
+            zs = sorted(zs, key=lambda z: z.lo); nm = short_name(p.assets[zs[0].asset].name) if i.rhythm else card_name(i, f" v{n + 1}" if len(layers) > 1 else "")
             over = next(((a, b) for a, b in zip(zs, zs[1:]) if b.lo <= a.hi), None)
             if over: issues.append(Issue("error", i.name, f"{p.assets[over[0].asset].name} and {p.assets[over[1].asset].name} overlap at {note_name(over[1].lo)}.")); continue
             if len(zs) > image.MAX_ZONES: issues.append(Issue("error", i.name, f"{len(zs)} zones, but a card wave holds 16. Split it into two instruments.")); continue
-            if any(z.lo > a.hi + 1 for a, z in zip(zs, zs[1:])) or zs[0].lo > 0 or zs[-1].hi < 127: issues.append(Issue("note", i.name, "Unmapped keys are covered by the nearest sound above, or below at the top. Card waves always span all keys."))
+            if not i.rhythm and any(z.lo > a.hi + 1 for a, z in zip(zs, zs[1:])) or not i.rhythm and (zs[0].lo > 0 or zs[-1].hi < 127): issues.append(Issue("note", i.name, "Unmapped keys are covered by the nearest sound above, or below at the top. Card waves always span all keys."))
             table, info = [], []
             for j, z in enumerate(zs):
                 q = preps.get(z.asset)
                 if not q: continue
-                if i.drum and not p.assets[z.asset].recipe.pitched: q = replace(q, root=z.lo)
+                if i.rhythm: q = replace(q, root=60, fine=1024, expected=None)      # a Rhythm Set at C4 plays it at its own pitch
+                elif i.drum and not p.assets[z.asset].recipe.pitched: q = replace(q, root=z.lo)
                 elif not p.assets[z.asset].recipe.pitched: q = replace(q, root=z.lo)
                 sg = _signature(q)
                 if sg not in seen: seen[sg] = len(order); order.append(q); owners.append(set())
@@ -270,6 +283,7 @@ def verify(p, d, card, issues, step=lambda i: True, instruments=None):
     # every key at every velocity must reach the sound the instrument intends
     ins = {i.name: i for i in (instruments or p.instruments.values()) if i.on_card}
     for name, i in ins.items():
+        if i.rhythm: continue                    # one wave per drum, already checked above
         us = [(n, u) for n, u in enumerate(d["use"]) if u["instrument"] == name]
         for z in i.zones:
             for vel in {z.lovel, z.hivel, (z.lovel + z.hivel) // 2}:

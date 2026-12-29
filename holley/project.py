@@ -72,6 +72,12 @@ class Zone:
     hi: int
     lovel: int = 1
     hivel: int = 127
+    # used by drum kits only
+    level: int = 100
+    pan: int = 0                 # -64 left to 63 right
+    tune: float = 0.0            # semitones
+    mute: int = 0                # sounds in the same group cut each other off; 0 = none
+    reverb: int = 20             # the synth's own reverb, never recorded
 
 
 @dataclass
@@ -81,6 +87,7 @@ class Instrument:
     zones: list = field(default_factory=list)
     drum: bool = False
     on_card: bool = True
+    rhythm: bool = False         # drum kit on fixed keys: one card wave per drum, played by a Rhythm Set on channel 10
     card_name: str = ""          # up to 12 characters; empty = use the name
 
 
@@ -121,6 +128,7 @@ class Project:
             for i in d["instruments"]:
                 i = dict(i); i["zones"] = [_make(Zone, z) for z in i["zones"] if z["asset"] in p.assets]
                 x = _make(Instrument, i); p.instruments[x.id] = x
+                if any(not (0 <= z.level <= 127 and -64 <= z.pan <= 63 and -24 <= z.tune <= 24 and 0 <= z.mute <= 31 and 0 <= z.reverb <= 127) for z in x.zones): raise ValueError("bad drum settings")
             for q in d.get("patches", []):
                 x = Patch.from_dict(q)
                 if patch_problems(x.common, x.tones): raise ValueError("bad patch: " + patch_problems(x.common, x.tones)[0])
@@ -343,8 +351,8 @@ class Project:
                 fn = self._unique(a.name, used); rows.append(self.export_wav(a, out / fn, bits, "pcm", cut)); files[a.id] = rows[-1]
             f = files[a.id]
             regs.append(dict(file=f["file"], lo=z.lo, hi=z.hi, lovel=z.lovel, hivel=z.hivel,
-                             root=z.lo if ins.drum and not a.recipe.pitched else a.recipe.root,
-                             cents=a.recipe.cents if a.recipe.pitched else 0, loop=f["loop"],
+                             root=z.lo if ins.rhythm or ins.drum and not a.recipe.pitched else a.recipe.root,
+                             cents=0 if ins.rhythm or not a.recipe.pitched else a.recipe.cents, loop=f["loop"], kit=z if ins.rhythm else None,
                              style=a.recipe.loop_style, drum=ins.drum,
                              decay=self.tail_decay(a), hold=a.recipe.loop_start / out_rate(a.recipe, a.rate)))
         sfz.write_sfz(out / f"{safe_name(ins.name)}.sfz", ins.name, regs); self._manifest(out, ins.name, rows)

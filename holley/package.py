@@ -6,7 +6,8 @@ from . import __version__
 from .analysis import note_name
 from .card import build
 from .card.build import options, report_text, CardError, Issue
-from .patch import syx
+from .drums import CHANNEL, NAMES, top_layers
+from .patch import rhythm, syx
 from .patch.model import resolve
 from .patch.params import problems, T, get
 from .patch.profiles import PROFILES
@@ -42,6 +43,30 @@ def write_bank(path, items, first=1, device=17, size=74):
     if not items: raise ProjectError("There are no patches to export")
     if first < 1 or first + len(items) - 1 > 128: raise ProjectError(f"{len(items)} patches starting at USER {first:03d} run past USER 128")
     checked_write(path, b"".join(syx.patch_messages(c, t, syx.user(first - 1 + i), device, size) for i, (c, t) in enumerate(items)), {(0x11, first - 1 + i): _kept(c, t, size) for i, (c, t) in enumerate(items)})
+
+
+def finished_kits(p, use, number):
+    out, bad = [], []
+    for i in p.instruments.values():
+        if i.on_card and i.rhythm and i.zones:
+            c, n, b = rhythm.from_instrument(i, use, number); out.append((i, c, n)); bad += [Issue("error", i.name, "Rhythm Set: " + "; ".join(b[:3]) + ".")] if b else []
+    if bad: raise CardError(bad)
+    return out
+
+
+def write_rhythm(path, common, notes, where=rhythm.TEMP, device=17):
+    blob = b"".join(rhythm.packets(common, notes, where, device)); want = {where: (list(common), {k: list(v) for k, v in notes.items()})}
+    if rhythm.read(blob) != want: raise ProjectError("The Rhythm Set did not read back correctly")
+    tmp = f"{path}.part"; Path(tmp).write_bytes(blob); os.replace(tmp, path)
+    if rhythm.read(Path(path).read_bytes()) != want: raise ProjectError("The Rhythm Set file did not read back correctly")
+
+
+def kit_text(p, kits):
+    L = ["DRUM KITS", f"  A Rhythm Set always plays on Part 10, which listens to MIDI channel {CHANNEL} unless you changed it. Use a Performance, not a single patch.",
+         "  Rhythm Sets/... hear now.syx plays the kit without storing it. The other file OVERWRITES that USER rhythm set.", "  Every kit uses the same keys, from General MIDI:", ""]
+    for i, _, _ in kits:
+        L.append(f"  {i.name}"); L += [f"    {z.lo:>3} {note_name(z.lo):<4} {NAMES.get(z.lo, 'Extra sound'):<17} {p.assets[z.asset].name}" + (f"   (mute group {z.mute})" if z.mute else "") for z in top_layers(i)] + [""]
+    return "\n".join(L) + "\n"
 
 
 def write_map(path, rep, use, pats):
@@ -89,7 +114,7 @@ def export_package(p, parent, first=1, progress=lambda i, n: True, date=""):
     if out.exists(): raise ProjectError(f"'{out.name}' already exists there. Rename or move it first.")
     tmp = Path(tempfile.mkdtemp(prefix=".holley-", dir=parent))
     try:
-        for d in ("Card", "Patches/Single", "Original WAV", "SFZ"): (tmp / d).mkdir(parents=True)
+        for d in ("Card", "Patches/Single", "Rhythm Sets", "Original WAV", "SFZ"): (tmp / d).mkdir(parents=True)
         opt = options(p, date); ins = [i for i in p.instruments.values() if i.on_card]; name = safe_name(p.name)
         rep, card = build(p, tmp / "Card" / f"{name}.bin", opt, lambda i, n: progress(i, n * 2)); 
         for x in ("json", "txt"): (tmp / "Card" / f"{name}.report.{x}").unlink()
@@ -99,6 +124,12 @@ def export_package(p, parent, first=1, progress=lambda i, n: True, date=""):
             bank = f"{name} bank - overwrites USER {first:03d}-{first + len(pats) - 1:03d}.syx"; write_bank(tmp / "Patches" / bank, [(c, t) for _, c, t in pats], first, dev, prof.common)
             for i, (q, c, t) in enumerate(pats): write_single(tmp / "Patches" / "Single" / f"{i + 1:03d} {safe_name(q.name)}.syx", c, t, dev, prof.common)
         else: shutil.rmtree(tmp / "Patches")
+        kits = finished_kits(p, use, opt.number)
+        if kits and not prof.rhythm: raise ProjectError(f"The Rhythm Set layout of the {prof.name} is not confirmed. Choose the XP-30 or JV-1080, or untick the drum kits.")
+        for n, (i, c, d) in enumerate(kits):
+            write_rhythm(tmp / "Rhythm Sets" / f"{safe_name(i.name)} - hear now.syx", c, d, rhythm.TEMP, dev)
+            if n < 2: write_rhythm(tmp / "Rhythm Sets" / f"{safe_name(i.name)} - overwrites USER rhythm {n + 1}.syx", c, d, rhythm.user(n + 1), dev)
+        if not kits: (tmp / "Rhythm Sets").rmdir()
         used, files = set(), {}
         for n, a in enumerate(p.assets.values()):
             if not progress(len(p.assets) + n, len(p.assets) * 2): raise InterruptedError("Cancelled")
@@ -108,7 +139,7 @@ def export_package(p, parent, first=1, progress=lambda i, n: True, date=""):
         for i in ins: p.export_sfz(i, tmp / "SFZ")
         write_map(tmp / f"{name} map.csv", rep, use, pats)
         d = p.to_dict(); d["wav_files"] = files; (tmp / "project.json").write_text(json.dumps(d, indent=1), "utf-8")
-        (tmp / f"{name} report.txt").write_text(install_text(p, rep, pats, first, bank) + "\n" + "=" * 72 + "\n\n" + report_text(rep), "utf-8")
+        (tmp / f"{name} report.txt").write_text(install_text(p, rep, pats, first, bank) + "\n" + (kit_text(p, kits) if kits else "") + "=" * 72 + "\n\n" + report_text(rep), "utf-8")
         q = Project.open(tmp)                      # the editable project must really reopen
         if q.verify() or list(q.assets) != list(p.assets) or q.patches != p.patches: raise ProjectError("The exported project did not reopen correctly")
         os.rename(tmp, out); return out, rep, card, len(pats)

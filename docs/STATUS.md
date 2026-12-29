@@ -1,6 +1,6 @@
 # Status against the handoff specification
 
-Version 0.5.0: stages 1 and 3, with the four-tone patch editor. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
+Version 0.6.0: stages 1 and 3, with the four-tone patch editor. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
 
 ## Functional requirements
 
@@ -12,7 +12,7 @@ Version 0.5.0: stages 1 and 3, with the four-tone patch editor. Stage order is n
 | FR-04 Mapping | Done, tested | Gaps and overlaps are reported. |
 | FR-05 Dual layer | Basic, tested | Level, pitch, delay, fades, polarity, mix or crossfade, printed to a new WAV. EQ and effects per side: stage 2. |
 | FR-06 Audition | Mostly done | Decoded card preview works. A/B and morph arrive with stage 2. No scrubbing. |
-| FR-07 Drums | Basic | One sound per key, one-shot. No per-pad tuning or mute groups. |
+| FR-07 Drums | Done, tested in software | General MIDI auto-map by name, level, pan, tuning, mute groups, channel 10, Rhythm Set export and protected write (XP-30, JV-1080). |
 | FR-08 Storage | Done, tested | Relink exists in code but has no button yet. BIN files can be opened and played. |
 | EQ, 27 effects, 8/12-bit, Curtis filters | Stage 2 | |
 | WAV-only chorus, reverb and delay | Stage 2 | Card builds already strip these settings, with a test. |

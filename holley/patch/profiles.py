@@ -13,17 +13,18 @@ class Profile:
     slots: tuple = (); built_in: tuple = ()
     device: int = 0                    # fixed device ID, 0 = adjustable
     off: tuple = ()                    # parameters this model does not have
+    rhythm: bool = False               # its Rhythm Set layout has been confirmed
     note: str = ""; source: str = ""
 
 
 _SAME = "Same patch format as the XP-30 with small differences. Not tested on hardware."
 _OTHER = "This model uses a different patch format, so the editor, SYX export and MIDI sending are switched off for it."
 PROFILES = {p.key: p for p in (
-    Profile("xp30", "Roland XP-30", True, (0x6A,), 74, (0x6A, 0, 4, 0), ("D", "E"), (9, 2, 11), note="Main target. Not tested on hardware yet.", source="Roland XP-30 Owner's Manual: MIDI Implementation and Parameter Address Map"),
+    Profile("xp30", "Roland XP-30", True, (0x6A,), 74, (0x6A, 0, 4, 0), ("D", "E"), (9, 2, 11), rhythm=True, note="Main target. Not tested on hardware yet.", source="Roland XP-30 Owner's Manual: MIDI Implementation and Parameter Address Map"),
     Profile("jv2080", "Roland JV-2080", True, (0x6A,), 74, None, tuple("ABCDEFGH"), note=_SAME, source="sigma/integral issue 194, citing Roland's JV-2080 manual"),
     Profile("jv1010", "Roland JV-1010", True, (0x6A,), 74, (0x6A, 0, 5, 0), ("A",), (9, 2, 11), 17, note=_SAME + " Its device ID is fixed at 17.", source="Roland JV-1010 Owner's Manual p. 72-73; sigma/integral issue 194"),
     Profile("xp5080", "Roland XP-50, XP-60 and XP-80", True, (0x6A,), 73, None, tuple("ABCD"), off=("category",), note=_SAME + " No patch category.", source="sigma/integral issue 194, citing Roland's XP-80 manual"),
-    Profile("jv1080", "Roland JV-1080", True, (0x6A,), 72, None, tuple("ABCD"), off=("category", "clock"), note=_SAME + " No patch category or clock source.", source="Roland JV-1080 MIDI implementation, transcribed in hauti123/go-jv-1080"),
+    Profile("jv1080", "Roland JV-1080", True, (0x6A,), 72, None, tuple("ABCD"), off=("category", "clock"), rhythm=True, note=_SAME + " No patch category or clock source.", source="Roland JV-1080 MIDI implementation, transcribed in hauti123/go-jv-1080"),
     Profile("jv80", "Roland JV-80, JV-880, JV-90 and JV-1000", False, (0x46,), slots=("A",), note=_OTHER, source="Roland JV-90 Owner's Manual (model ID 46H)"),
     Profile("jd990", "Roland JD-990", False, (), slots=("A",), note=_OTHER, source="MIDI implementation not obtained yet"),
     Profile("xv", "Roland XV-88, XV-3080 and XV-5080", False, (0x00, 0x10), reply=(0x10, 1, 0, 0), slots=tuple("AB"), note=_OTHER, source="Roland XV-88, XV-3080 and XV-5080 manuals (model ID 00H 10H)"),

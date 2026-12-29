@@ -1,5 +1,6 @@
 """Portable SFZ export and a small, forgiving SFZ importer."""
 from __future__ import annotations
+import math
 import os, re
 from pathlib import Path
 
@@ -68,6 +69,9 @@ def write_sfz(path, name, regions):
             L.append(f"loop_mode={'loop_sustain' if r['style'] == 'sustain_release' else 'loop_continuous'} "
                      f"loop_start={r['loop'][0]} loop_end={r['loop'][1] - 1}")
         else: L.append("loop_mode=" + ("one_shot" if r.get("drum") else "no_loop"))
+        z = r.get("kit")
+        if z:
+            L.append(f"volume={20 * math.log10(max(z.level, 1) / 100):.1f} pan={round(z.pan / 64 * 100)}" + (f" transpose={int(z.tune)} tune={round((z.tune - int(z.tune)) * 100)}" if z.tune else "") + (f" group={z.mute} off_by={z.mute}" if z.mute else ""))
         if r.get("decay") and r["loop"]: L.append(f"ampeg_hold={r['hold']:.3f} ampeg_decay={90 / r['decay']:.2f} ampeg_sustain=0 ampeg_release=0.3")
         L.append("")
     tmp = str(path) + ".part"; Path(tmp).write_text("\n".join(L), "utf-8"); os.replace(tmp, path)

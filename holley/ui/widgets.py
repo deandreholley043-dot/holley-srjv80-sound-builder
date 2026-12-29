@@ -186,18 +186,20 @@ class MapView(QWidget):
     picked = Signal(int)
     COL = ["#3C6D83", "#5B7F6E", "#7A6A8E", "#8A7350", "#4F6FA0", "#7F5A66"]
 
-    def __init__(self): super().__init__(); self.z = []; self.sel = -1; self.setMinimumHeight(150); self.setAccessibleName("Key map")
+    def __init__(self): super().__init__(); self.z = []; self.sel = -1; self.kit = False; self.setMinimumHeight(110); self.setAccessibleName("Key map")
     def set(self, zones, sel): self.z, self.sel = zones, sel; self.update()   # (lo, hi, lovel, hivel, root, label)
 
+    def _scale(self): a, b = (min([35] + [z[0] for z in self.z]), max([88] + [z[1] for z in self.z])) if self.kit else (0, 127); return a, self.width() / (b - a + 1)
     def _rect(self, z):
-        w, h = self.width() / 128, self.height() - 16; return QRectF(z[0] * w, h - z[3] / 127 * h, (z[1] - z[0] + 1) * w, (z[3] - z[2] + 1) / 127 * h)
+        a, w = self._scale(); h = self.height() - 16; return QRectF((z[0] - a) * w, h - z[3] / 127 * h, (z[1] - z[0] + 1) * w, (z[3] - z[2] + 1) / 127 * h)
 
     def paintEvent(self, _):
-        p = QPainter(self); p.fillRect(self.rect(), C(DEEP)); _small(p); w = self.width() / 128; h = self.height() - 16
-        for o in range(0, 128, 12): p.setPen(C(PANEL)); p.drawLine(QPointF(o * w, 0), QPointF(o * w, h)); p.setPen(C(MUTED)); p.drawText(QPointF(o * w + 2, self.height() - 4), note_name(o))
+        p = QPainter(self); p.fillRect(self.rect(), C(DEEP)); _small(p); a, w = self._scale(); h = self.height() - 16
+        for o in range(-(-a // 12) * 12, 128, 12): p.setPen(C(PANEL)); p.drawLine(QPointF((o - a) * w, 0), QPointF((o - a) * w, h)); p.setPen(C(MUTED)); p.drawText(QPointF((o - a) * w + 2, self.height() - 4), note_name(o))
         for i, z in enumerate(self.z):
             r = self._rect(z).adjusted(.5, .5, -.5, -.5); c = C(self.COL[i % 6]); c.setAlpha(210); p.fillRect(r, c)
             p.setPen(QPen(C(MINT if i == self.sel else DEEP), 2 if i == self.sel else 1)); p.drawRect(r)
+            if self.kit: p.save(); p.setClipRect(r); p.translate(r.x() + w / 2 + 4, r.bottom() - 5); p.rotate(-90); p.setPen(C(TEXT)); p.drawText(QPointF(0, 0), z[5]); p.restore(); continue
             if z[0] <= z[4] <= z[1]: p.fillRect(QRectF(z[4] * w, r.bottom() - 5, max(2, w), 5), C(TEXT))
             p.setPen(C(TEXT)); p.drawText(r.adjusted(4, 2, -2, -2), Qt.AlignLeft | Qt.AlignTop, z[5])
 

@@ -8,8 +8,8 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import *
 from ..analysis import note_name
 from ..card import CardError
-from ..card.build import velocity_layers, options, card_name
-from ..package import export_package, finished_patches, plan_use, write_bank, write_single
+from ..card.build import card_layers, options, card_name, short_name
+from ..package import export_package, finished_kits, finished_patches, plan_use, write_bank, write_single
 from ..patch import efx, syx
 from ..patch.model import BUILT_IN, OFFICIAL, Patch, from_instrument, make_layers, resolve
 from ..patch.params import COMMON, TONE, C, T, get, put, blank_tone, problems
@@ -99,7 +99,7 @@ class PatchPage(QWidget):
         self.b_gen = button("Make from instruments", self.generate, tip="One patch for each instrument on the card that has none yet"); self.b_pat, mp = self._menu("Patch"); self.b_file, mf = self._menu("Files"); self.b_syn, ms = self._menu("Synth"); self.b_pkg = button("Export package…", self.package, True, "BIN, SYX, dry WAV, SFZ, CSV map, editable project and report in one folder")
         self.a_new = mp("New patch", self.new); self.a_dup = mp("Duplicate", self.duplicate); self.a_del = mp("Delete", self.delete)
         mf("Import SYX…", self.import_syx); self.a_one = mf("Export this patch…", self.export_one); self.a_bank = mf("Export bank…", self.export_bank)
-        self.syn_acts = [ms("Identify", self.identify), ms("Get the current patch", self.fetch_current), ms("Get USER patches…", self.fetch_user), ms("Back up USER patches…", self.backup), ms("Hear this patch now", self.send_now), ms("Write to USER memory…", self.write_user)]; ms("MIDI settings", lambda: self.m.goto(self.m.sett))
+        self.syn_acts = [ms("Identify", self.identify), ms("Get the current patch", self.fetch_current), ms("Get USER patches…", self.fetch_user), ms("Back up USER patches…", self.backup), ms("Hear this patch now", self.send_now), ms("Write to USER memory…", self.write_user), ms("Hear the drum kit now (channel 10)", self.send_kit), ms("Write the drum kit to USER rhythm set…", self.write_kit)]; ms("MIDI settings", lambda: self.m.goto(self.m.sett))
         h = row(self.pick, self.name, self.b_gen, self.b_pat, self.b_file, QWidget(), self.b_syn, self.b_pkg, stretch=False, space=7); h.setStretch(5, 1); V.addLayout(h)
         # synth strip
         self.model = _combo([]); [self.model.addItem(p.name + ("" if p.editable else " (not supported yet)"), k) for k, p in PROFILES.items()]; self.model.setMinimumContentsLength(18); self.model.setAccessibleName("Synthesizer"); self.model.activated.connect(lambda _: self._model()); self.c_live = QCheckBox("Live edit"); self.c_live.setToolTip("Sends each change to the synth's temporary area. Nothing is stored there."); self.c_live.clicked.connect(self._live_on)
@@ -138,7 +138,8 @@ class PatchPage(QWidget):
     def enable(self, b):
         P = self.m.p; h = bool(self.cur); ed = self.prof.editable; on = any(i.on_card and i.zones for i in P.instruments.values()); io = self.m.midi_ready()
         for w, v in ((self.b_gen, on and ed), (self.a_new, len(P.patches) < 128), (self.a_dup, h and len(P.patches) < 128), (self.a_del, h), (self.a_one, h and ed), (self.a_bank, bool(P.patches) and ed), (self.b_pkg, on), (self.b_file, True), (self.b_pat, True), (self.name, h), (self.pick, h), (self.c_link, h and ed), (self.model, True), (self.num, True), (self.slot, True), (self.dev, not self.prof.device), (self.c_live, self.m.out_ready() and h and ed), (self.c_keys, self.m.out_ready())): w.setEnabled(b and v)
-        for a, v in zip(self.syn_acts, (io, io and ed, io and ed, io and ed, self.m.out_ready() and h and ed, io and h and ed)): a.setEnabled(b and v)
+        k = self.m.kit(); kit = bool(k and k.on_card and ed and self.prof.rhythm)
+        for a, v in zip(self.syn_acts, (io, io and ed, io and ed, io and ed, self.m.out_ready() and h and ed, io and h and ed, self.m.out_ready() and kit, io and kit)): a.setEnabled(b and v)
         self.stack.setEnabled(b and (ed or self.stack.currentIndex() == 3))
         t = self.m.synth_text(); self.l_syn.setText(t if ed else "Not supported: different patch format. See Card link."); self.l_syn.setToolTip(t if ed else self.prof.note); self.l_syn.setStyleSheet(f"color:{MUTED if ed else WARN}")
     def _setting(self, k, v):
@@ -219,7 +220,7 @@ class PatchPage(QWidget):
         if q.links[t]:
             n = next((x for l, x in self._links() if l == q.links[t]), None); return f"Card: {n}" if n else "Missing from the card"
         g, i, w = (q.t(t, k) for k in ("group", "group_id", "wave")); known = WAVES.get((g, i), (None,))[0] or (BUILT[i][0] if g == 2 and i in self.prof.built_in else f"{('Internal', 'PCM card', 'Board')[g]} {i},"); nm = self.m.wave_names.get(f"{g}:{i}", []); return f"{known} {w + 1:03d}" + (f"  {nm[w]}" if w < len(nm) else "")
-    def _links(self): return [([i.id, n], card_name(i, f" v{n + 1}" if len(L) > 1 else "")) for i in self.m.p.instruments.values() if i.on_card and i.zones for L in [velocity_layers(i.zones)] for n in range(len(L))]
+    def _links(self): return [([i.id, n], short_name(self.m.p.assets[L[n][2][0].asset].name) if i.rhythm else card_name(i, f" v{n + 1}" if len(L) > 1 else "")) for i in self.m.p.instruments.values() if i.on_card and i.zones for L in [card_layers(i)] for n in range(len(L))]
     def _values(self):
         q = self.cur; self.quiet = True
         for t in range(4):
@@ -293,7 +294,7 @@ class PatchPage(QWidget):
     def audio_zones(self):
         """What the keyboard plays here: the dry card waves of the tones that sound, within their key and velocity ranges."""
         P = self.m.p; out = []
-        def layer(l): i = P.instruments.get(l[0]); L = velocity_layers(i.zones) if i else []; return (L[l[1]][2], i.drum) if l[1] < len(L) else ([], False)
+        def layer(l): i = P.instruments.get(l[0]); L = card_layers(i) if i else []; return (L[l[1]][2], i.drum) if l[1] < len(L) else ([], False)
         if self.hear: z, d = layer(self.hear); return [(x.lo, x.hi, 1, 127, x.asset, d) for x in z]
         if not self.cur: return out
         t = self.sounding()[1]
@@ -319,8 +320,8 @@ class PatchPage(QWidget):
     def generate(self):
         P = self.m.p; have = {l[0] for q in P.patches.values() for l in q.links if l}; new, extra = [], []
         for i in P.instruments.values():
-            if i.on_card and i.zones and i.id not in have and len(P.patches) + len(new) < 128: q, n = from_instrument(P, i, P.settings["card_number"]); new.append(q); extra += [i.name] * (n > 4)
-        if not new: self.m.say("Every instrument on the card already has a patch", WARN); return
+            if i.on_card and i.zones and not i.rhythm and i.id not in have and len(P.patches) + len(new) < 128: q, n = from_instrument(P, i, P.settings["card_number"]); new.append(q); extra += [i.name] * (n > 4)
+        if not new: self.m.say("Every instrument on the card already has a patch. Drum kits use a Rhythm Set instead", WARN); return
         self._add(new); self.m.say(f"Made {len(new)} patch{'es' * (len(new) != 1)}" + (f". Only the first 4 velocity layers fit for {', '.join(extra)}" if extra else ""), WARN if extra else MINT)
     def new(self): q = Patch.new(); q.tone(0, on=1, group=0, group_id=1); l = self._links(); q.links[0] = l[0][0] if l else None; self._add([q])
     def duplicate(self): q = copy.deepcopy(self.cur); q.id = uuid.uuid4().hex[:12]; self._add([q])
@@ -425,6 +426,17 @@ class PatchPage(QWidget):
         c, t = self.sounding(); bad = problems(c, t)
         if bad: self.m.error("This patch cannot be sent", "; ".join(bad)); return
         self._run(lambda j: self.m.link.send_temp(c, t), lambda _: self.m.say("Sent to the temporary area. Play the synth in Patch mode; nothing was stored."), "Sending the patch", "The temporary area may hold part of the patch.")
+    def _kit(self):
+        P = self.m.p; k = self.m.kit(); o = options(P)
+        class Q: instruments = {k.id: k}
+        return next((c, n) for _, c, n in finished_kits(Q, plan_use(P, o), o.number))
+    def send_kit(self): self._run(lambda j: self.m.link.send_rhythm(*self._kit()), lambda _: self.m.say(f"Sent {self.m.kit().name} to Part 10. Play it on MIDI channel 10 in a Performance; nothing was stored."), "Sending the drum kit", "The temporary area may hold part of the kit.")
+    def write_kit(self):
+        d = KitDialog(self, self.m.kit().name)
+        if d.exec() == QDialog.Accepted: self.write_kit_confirmed(d.s.value())
+    def write_kit_confirmed(self, slot):
+        D = self.m.p.folder / "synth backups"; D.mkdir(exist_ok=True); f = D / f"USER rhythm {slot} before {datetime.now():%Y-%m-%d %H%M%S-%f}.syx"
+        self._run(lambda j: self.m.link.write_rhythm(*self._kit(), slot, f, True, j.progress), lambda p: self.m.say(f"Wrote and checked USER rhythm set {slot}. The old one is in 'synth backups'."), "Writing the drum kit", "No rhythm set was changed.")
     def write_user(self):
         d = WriteDialog(self, len(self.m.p.patches))
         if d.exec() == QDialog.Accepted: self.write_confirmed(d.s.value(), d.all.isChecked())
@@ -455,6 +467,16 @@ class WriteDialog(QDialog):
         for w in (self.one, self.all, label("Start at"), self.s, self.l, self.c, label("The app first saves the patches that are there now, then writes, then reads everything back. On the XP-30, Exclusive Protect must be OFF (UTILITY, PROTECT).", "muted", True)): V.addWidget(w)
         self.s.valueChanged.connect(lambda _: self._t()); self.all.toggled.connect(lambda _: self._t()); cancel = button("Cancel", self.reject); cancel.setDefault(True); V.addLayout(row(self.go, cancel)); self.setMinimumWidth(460); self._t()
     def _t(self): k = self.n if self.all.isChecked() else 1; self.s.setMaximum(129 - k); a = self.s.value(); r = f"USER {a:03d}" + (f" to {a + k - 1:03d}" if k > 1 else ""); self.c.setChecked(False); self.l.setText(f"This permanently replaces {r} on your synthesizer."); self.c.setText(f"Yes, replace {r}")
+
+
+class KitDialog(QDialog):
+    """The only route to a permanent rhythm set."""
+    def __init__(self, parent, name):
+        from .main import button, label, row
+        super().__init__(parent); self.setWindowTitle("Write the drum kit"); V = QVBoxLayout(self); V.setSpacing(10); self.s = QSpinBox(minimum=1, maximum=2); self.s.setPrefix("USER rhythm set "); self.c = QCheckBox(); self.go = button("Write", self.accept, True); self.go.setEnabled(False); self.c.toggled.connect(self.go.setEnabled)
+        for w in (label(f"Store {name} on the synthesizer", "h"), self.s, self.c, label("The app first saves the rhythm set that is there now, then writes, then reads it back. On the XP-30, Exclusive Protect must be OFF (UTILITY, PROTECT).", "muted", True)): V.addWidget(w)
+        self.s.valueChanged.connect(self._t); cancel = button("Cancel", self.reject); cancel.setDefault(True); V.addLayout(row(self.go, cancel)); self.setMinimumWidth(460); self._t()
+    def _t(self, *_): self.c.setChecked(False); self.c.setText(f"Yes, permanently replace USER rhythm set {self.s.value()}")
 
 
 class WaveBrowser(QDialog):

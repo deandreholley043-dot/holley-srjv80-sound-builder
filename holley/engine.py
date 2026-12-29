@@ -26,6 +26,9 @@ class Sound:
     track: bool = True             # follow the keyboard
     gain: float = 1.0
     hold: bool = False             # drum: ignore note-off
+    group: int = 0                 # drum mute group
+    pan: float = 0.0               # -1 to 1
+    tune: float = 0.0              # semitones
     decay: float = 0.0             # dB per second once the loop is reached (piano loops)
 
     @staticmethod
@@ -40,7 +43,7 @@ class Voice:
 
     def __init__(s, snd: Sound, note, vel, rate, src):
         s.s, s.note, s.src = snd, note, src
-        s.inc = snd.rate / rate * (2 ** ((note - snd.pitch) / 12) if snd.track else 1.0)
+        s.inc = snd.rate / rate * 2 ** (((note - snd.pitch) if snd.track else 0) / 12 + snd.tune / 12)
         s.erate = rate; s.end = snd.ls + 90 / snd.decay * s.inc * rate if snd.decay else math.inf
         s.pos, s.gain, s.env, s.step = 0.0, snd.gain * (vel / 127) ** 1.5, 1.0, 0.0
         s.style, s.held, s.sus, s.dead, s.last = snd.style, True, False, False, 0
@@ -63,20 +66,21 @@ class Voice:
         g = np.full(n, s.env, np.float32) if not s.step else np.clip(s.env + s.step * np.arange(1, n + 1), 0, 1).astype(np.float32)
         if s.pos == 0: k = min(n, 32); g[:k] *= np.linspace(0, 1, k, dtype=np.float32) if s.style in ONESHOT else 1
         if s.s.decay and p[-1] > s.s.ls: g = g * np.power(10, -s.s.decay / 20 * np.maximum(0, p - s.s.ls) / (s.inc * s.erate), dtype=np.float32)
-        out += y * (g * s.gain)[:, None]
+        out += y * (g * s.gain)[:, None] * (np.array([min(1, 1 - s.s.pan), min(1, 1 + s.s.pan)], np.float32) if s.s.pan else 1)
         s.env = float(g[-1]) if not s.s.decay else max(0.0, min(1.0, s.env + s.step * n)); s.last = int(idx[1][-1]); s.pos += s.inc * n
         if s.last < 0 or s.pos > s.end or (s.step and s.env <= 0): s.dead = True
 
 
 class Engine:
     def __init__(self, rate=48000):
-        self.rate, self.volume, self.zones, self.voices = rate, .7, [], []
+        self.rate, self.volume, self.zones, self.kit, self.voices = rate, .7, [], [], []
         self.q: deque = deque(); self.pedal = False; self.peak = 0.0; self.clips = 0; self.cursor = -1; self.note = -1
         self.stream = None; self.error = ""; self.dropouts = 0; self.device = None; self.block = 512; self.active = 0
 
     # ---- any thread
     def set_zones(self, zones):    # [(lo, hi, lovel, hivel, Sound)]
         self.q.append(("zones", tuple(zones)))
+    def set_kit(self, zones): self.q.append(("kit", tuple(zones)))      # what MIDI channel 10 plays; empty = same as the rest
     def on(self, note, vel=100, src="ui"): self.q.append(("on", int(note), int(vel), src))
     def off(self, note, src="ui"): self.q.append(("off", int(note), src))
     def sustain(self, down): self.q.append(("pedal", bool(down)))
@@ -90,13 +94,17 @@ class Engine:
         if k == "zones":
             for v in self.voices: v.step = min(v.step, -1 / (.03 * self.rate))
             self.zones = e[1]
+        elif k == "kit": self.kit = e[1]
         elif k == "on":
             _, note, vel, src = e
             if vel <= 0: return self._event(("off", note, src))
             for v in self.voices:
                 if v.note == note and not v.dead: v.held = False; v.step = min(v.step, -1 / (.02 * self.rate))
-            for lo, hi, lv, hv, s in self.zones:
-                if lo <= note <= hi and lv <= vel <= hv: self.voices.append(Voice(s, note, vel, self.rate, src))
+            hits = [s for lo, hi, lv, hv, s in (self.kit if src == "midi10" and self.kit else self.zones) if lo <= note <= hi and lv <= vel <= hv]; cut = {s.group for s in hits} - {0}
+            for v in self.voices:
+                if v.s.group in cut: v.held = False; v.step = min(v.step, -1 / (.01 * self.rate))
+            for s in hits:
+                self.voices.append(Voice(s, note, vel, self.rate, src))
             if len(self.voices) > MAX_VOICES: del self.voices[:len(self.voices) - MAX_VOICES]
             self.note = note
         elif k == "off":
@@ -188,15 +196,15 @@ class MidiIn:
     def handle(self, b):
         if b and b[0] == 0xF0: self.sysex(bytes(b)); return
         if len(b) < 3: return
-        k = b[0] & 0xF0
-        if k == 0x90 and b[2]: self.e.on(b[1], b[2], "midi"); self.cb(b[1], True)
-        elif k in (0x80, 0x90): self.e.off(b[1], "midi"); self.cb(b[1], False)
+        k = b[0] & 0xF0; src = "midi10" if b[0] & 15 == 9 else "midi"
+        if k == 0x90 and b[2]: self.e.on(b[1], b[2], src); self.cb(b[1], True)
+        elif k in (0x80, 0x90): self.e.off(b[1], src); self.cb(b[1], False)
         elif k == 0xB0 and b[1] == 64: self.e.sustain(b[2] >= 64)
-        elif k == 0xB0 and b[1] in (120, 123): self.e.release_source("midi")
+        elif k == 0xB0 and b[1] in (120, 123): self.e.release_source(src)
 
     def close(self):
         if self.port: self.port.cancel_callback(); self.port.close_port(); self.port.delete()
-        self.port, self.name = None, ""; self.e.release_source("midi")
+        self.port, self.name = None, ""; self.e.release_source("midi"); self.e.release_source("midi10")
 
 
 class MidiOut:

@@ -6,7 +6,7 @@ USER memory is written only by write_user(), which needs confirmed=True and a ve
 from __future__ import annotations
 import os, queue, threading, time
 from pathlib import Path
-from ..patch import syx
+from ..patch import rhythm, syx
 from ..patch.params import COMMON, TONE, N_COMMON
 from ..patch.profiles import PROFILES, identify
 
@@ -113,6 +113,36 @@ class Link:
             if now != norm(c, t): bad.append(first + i); kept += now == norm(*old[0x11, first - 1 + i])
         if bad and kept == len(bad) == n: raise LinkError(f"The synthesizer kept its old patches. On the XP-30, turn Exclusive Protect OFF (UTILITY, PROTECT) and try again. Backup: {backup_path}")
         if bad: raise LinkError(f"USER {', '.join(f'{b:03d}' for b in bad[:8])} did not read back correctly. Your old patches are safe in {backup_path}")
+        return backup_path
+
+    # ---- Rhythm Sets
+    def _kit(self):
+        self._need()
+        if not self.profile.rhythm: raise LinkError(f"The Rhythm Set layout of the {self.profile.name} is not confirmed, so the app will not send one to it.")
+    def read_rhythm(self, where=rhythm.TEMP, progress=lambda i, n: True):
+        self._kit(); out = []
+        for i, (a, n) in enumerate(rhythm.blocks(where)):
+            if not progress(i, 65): raise InterruptedError("Cancelled")
+            out.append(self.request(a, n))
+        return out[0], dict(zip(rhythm.KEYS, out[1:]))
+    def send_rhythm(self, common, notes):
+        """To the temporary area of Part 10. Nothing is stored."""
+        self._kit()
+        with self.lock:
+            for m in rhythm.packets(common, notes, rhythm.TEMP, self.device): self.tx(m)
+    def write_rhythm(self, common, notes, slot, backup_path, confirmed=False, progress=lambda i, n: True):
+        """USER rhythm set 1 or 2: verified backup, write, read back."""
+        self._kit(); w = rhythm.user(slot)
+        if confirmed is not True: raise LinkError("Writing to USER memory needs your confirmation")
+        if rhythm.problems(common, notes): raise LinkError("The drum kit has invalid values")
+        old = self.read_rhythm(w, lambda i, n: progress(i, 3 * n))
+        if os.path.exists(backup_path): raise LinkError("That backup file already exists. Backups are never replaced.")
+        Path(backup_path).write_bytes(b"".join(rhythm.packets(*old, w, self.device)))
+        if rhythm.read(Path(backup_path).read_bytes()) != {w: old}: raise LinkError("The backup file did not read back correctly")
+        for i, m in enumerate(rhythm.packets(common, notes, w, self.device)): progress(65 + i, 195); self.tx(m)
+        now = self.read_rhythm(w, lambda i, n: progress(130 + i, 195) or True); want = (list(common), {k: list(v) for k, v in notes.items()})
+        if now == old and old != want: raise LinkError(f"The synthesizer kept its old rhythm set. On the XP-30, turn Exclusive Protect OFF (UTILITY, PROTECT) and try again. Backup: {backup_path}")
+        if now != want: raise LinkError(f"The rhythm set did not read back correctly. Your old one is safe in {backup_path}")
         return backup_path
 
     # ---- live editing: send only what changed, newest state wins
