@@ -9,6 +9,7 @@ from .card.build import options, report_text, CardError, Issue
 from .patch import syx
 from .patch.model import resolve
 from .patch.params import problems, T, get
+from .patch.profiles import PROFILES
 from .project import Project, ProjectError, safe_name, sha256
 
 
@@ -30,14 +31,17 @@ def checked_write(path, blob, want):
     if syx.read(Path(path).read_bytes()) != want: raise ProjectError("The SYX file did not read back correctly")
 
 
-def write_single(path, common, tones, device=17): checked_write(path, syx.patch_messages(common, tones, syx.TEMP, device), {(0x03, 0): (common, tones)})
+def _kept(c, t, size): return (list(c[:size]) + [0] * (len(c) - size), [list(x) for x in t])      # what a model with a shorter common block stores
 
 
-def write_bank(path, items, first=1, device=17):
+def write_single(path, common, tones, device=17, size=74): checked_write(path, syx.patch_messages(common, tones, syx.TEMP, device, size), {(0x03, 0): _kept(common, tones, size)})
+
+
+def write_bank(path, items, first=1, device=17, size=74):
     """items: [(common, tones)] into USER memory starting at `first` (1-128)."""
     if not items: raise ProjectError("There are no patches to export")
     if first < 1 or first + len(items) - 1 > 128: raise ProjectError(f"{len(items)} patches starting at USER {first:03d} run past USER 128")
-    checked_write(path, b"".join(syx.patch_messages(c, t, syx.user(first - 1 + i), device) for i, (c, t) in enumerate(items)), {(0x11, first - 1 + i): (list(c), [list(x) for x in t]) for i, (c, t) in enumerate(items)})
+    checked_write(path, b"".join(syx.patch_messages(c, t, syx.user(first - 1 + i), device, size) for i, (c, t) in enumerate(items)), {(0x11, first - 1 + i): _kept(c, t, size) for i, (c, t) in enumerate(items)})
 
 
 def write_map(path, rep, use, pats):
@@ -56,7 +60,7 @@ def write_map(path, rep, use, pats):
 
 
 def install_text(p, rep, pats, first, bank):
-    s, n = p.settings["card_slot"], rep["board_number"]; lsb = {"D": 6, "E": 8}[s]; last = first + len(pats) - 1
+    s, n = p.settings["card_slot"], rep["board_number"]; lsb = {"D": 6, "E": 8}.get(s); last = first + len(pats) - 1
     L = ["HARDWARE STATUS: EXPERIMENTAL. Not yet tested on an XP-30.", "Every software check passed, but the card format is reverse-engineered and no synthesizer has played this image.", "",
          "BEFORE YOU START", "  - Do not buy or program a card until its seller confirms it takes custom images on an XP-30. See docs/CARD_FORMAT.md in the source.",
          "  - Back up USER memory first with your SysEx librarian. Some of the files below overwrite USER patches.", "",
@@ -65,15 +69,17 @@ def install_text(p, rep, pats, first, bank):
          "CHECK THE BOARD NUMBER (do this once)", f"  Patches find a card by its board number, not by its slot. This card and its patches use number {n}.", f"  1. On the XP-30, edit any patch and set a tone's wave group to EXP-{s}. The wave names should match the WAVES list below.",
          "  2. Save it, dump that one patch, and open the dump in the app with Import SYX on the XP-30 patches page.", f"  3. The app shows the board number the XP-30 used. If it is not {n}, accept the number it offers and export this package again.", ""]
     if pats:
-        L += ["LOAD THE PATCHES", f"  - The XP-30 must receive SysEx (SYSTEM/MIDI: Rx.Exc ON) with device ID {p.settings['device_id']}. Leave at least 40 ms between messages.",
+        L += ["LOAD THE PATCHES", f"  - The XP-30 must receive SysEx (SYSTEM/MIDI: Rx.Exc ON) with device ID {p.settings['device_id']}. Leave at least 40 ms between messages (Roland's minimum is 20).",
               "  - Patches/Single: each file goes to the temporary area. You hear the patch at once and nothing is saved until you write it.",
-              f"  - Patches/{bank}: OVERWRITES USER {first:03d} to {last:03d}. If nothing changes, check the write protect settings.", "", "PATCHES"]
+              f"  - Patches/{bank}: OVERWRITES USER {first:03d} to {last:03d}. On the XP-30, Exclusive Protect must be OFF for this (UTILITY, PROTECT).",
+              "    Note: Internal Write Protect does not stop SysEx from changing USER memory. Turn Exclusive Protect back ON afterwards.",
+              "  - The app can also do this over MIDI: Write to USER memory backs up the old patches first and checks the result.", "", "PATCHES"]
         for i, (q, c, t) in enumerate(pats):
             L.append(f"  USER {first + i:03d}  {q.name}")
             for k, x in enumerate(t):
                 if x[0]: L.append(f"            tone {k + 1}: " + (f"wave {get(x, T['wave']) + 1:03d}" + (f" {rep['waves'][get(x, T['wave'])]['name']}" if x[1] == 2 and x[2] == n and get(x, T['wave']) < len(rep['waves']) else f" of group {x[1]}, board {x[2]}")) + f", velocity {x[0x0C]}-{x[0x0D]}, keys {note_name(x[0x0E])}-{note_name(x[0x0F])}")
         L.append("")
-    if rep["card_patches"]: L += ["PATCHES ON THE CARD (experimental)", f"  Press [EXP {s}] or send bank select MSB 84, LSB {lsb}, to look for them. If they are missing or wrong, use the SYX bank.", ""]
+    if rep["card_patches"]: L += ["PATCHES ON THE CARD (experimental)", f"  Press [EXP {s}]" + (f" or send bank select MSB 84, LSB {lsb}," if lsb else "") + " to look for them. If they are missing or wrong, use the SYX bank.", ""]
     return "\n".join(L)
 
 
@@ -87,10 +93,11 @@ def export_package(p, parent, first=1, progress=lambda i, n: True, date=""):
         opt = options(p, date); ins = [i for i in p.instruments.values() if i.on_card]; name = safe_name(p.name)
         rep, card = build(p, tmp / "Card" / f"{name}.bin", opt, lambda i, n: progress(i, n * 2)); 
         for x in ("json", "txt"): (tmp / "Card" / f"{name}.report.{x}").unlink()
-        use = plan_use(p, opt); pats = finished_patches(p, use, opt.number); dev = int(p.settings["device_id"]); bank = ""
+        use = plan_use(p, opt); pats = finished_patches(p, use, opt.number); prof = PROFILES[p.settings["profile"]]; dev = prof.device or int(p.settings["device_id"]); bank = ""
+        if pats and not prof.editable: raise ProjectError(f"{prof.name}: {prof.note} Choose another synthesizer in the patch editor, or delete the patches.")
         if pats:
-            bank = f"{name} bank - overwrites USER {first:03d}-{first + len(pats) - 1:03d}.syx"; write_bank(tmp / "Patches" / bank, [(c, t) for _, c, t in pats], first, dev)
-            for i, (q, c, t) in enumerate(pats): write_single(tmp / "Patches" / "Single" / f"{i + 1:03d} {safe_name(q.name)}.syx", c, t, dev)
+            bank = f"{name} bank - overwrites USER {first:03d}-{first + len(pats) - 1:03d}.syx"; write_bank(tmp / "Patches" / bank, [(c, t) for _, c, t in pats], first, dev, prof.common)
+            for i, (q, c, t) in enumerate(pats): write_single(tmp / "Patches" / "Single" / f"{i + 1:03d} {safe_name(q.name)}.syx", c, t, dev, prof.common)
         else: shutil.rmtree(tmp / "Patches")
         used, files = set(), {}
         for n, a in enumerate(p.assets.values()):

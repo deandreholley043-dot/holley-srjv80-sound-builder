@@ -59,7 +59,7 @@ def test_computer_keys(ui):
 def test_batch_map_delete(ui):
     ui.lib.t.selectAll(); ui.lib.prep(); ui.wait(); ui.lib.batch_loops(); ui.wait(lambda: not ui.busy); st = {a.name: a.loop_state for a in ui.p.assets.values()}
     assert st["Demo Organ C3"] == "passed" and st["Demo Kick"] == "none" and st["Demo Bass E1"] == "review"
-    ui.nav.setCurrentRow(2); ui.map.new(False); ui.wait(); assert len(ui.ins.zones) == 4; ui.engine.on(60); ui.engine.render(64); assert ui.engine.active == 1
+    ui.goto(ui.map); ui.map.new(False); ui.wait(); assert len(ui.ins.zones) == 4; ui.engine.on(60); ui.engine.render(64); assert ui.engine.active == 1
     ui.map.new(True); ui.wait(); assert len(ui.ins.zones) == 7
     ui.map.t.selectRow(0); ui.map.hi.setValue(50); ui.wait(); assert ui.ins.zones[0].hi == 50 and "overlap" in ui.map.msg.text()
     ui.map.delete(); ui.wait(); assert len(ui.p.instruments) == 1; ui.undo(); ui.wait(); assert len(ui.p.instruments) == 2
@@ -84,7 +84,7 @@ def test_import_errors_are_reported(ui, tmp_path):
 
 def test_card_page(ui, tmp_path):
     ui.lib.t.selectAll(); ui.lib.prep(); ui.wait(); ui.lib.batch_loops(); ui.wait(lambda: not ui.busy); ui.map.new(False); ui.wait(); ui.map.new(True); ui.wait()
-    r = ui.rom; ui.nav.setCurrentRow(3); ui.wait(lambda: r.free is not None); assert "KB used" in r.l_cap.text() and not ui.targets.button(4).isEnabled()
+    r = ui.rom; ui.goto(ui.rom); ui.wait(lambda: r.free is not None); assert "KB used" in r.l_cap.text() and not ui.targets.button(4).isEnabled()
     r.t.item(0, 2).setText("Keys Set One Two"); ui.wait(); assert ui.p.instruments[r.t.item(0, 0).data(Qt.UserRole)].card_name == "Keys Set One"
     r.build_to(str(tmp_path / "c.bin")); ui.wait(lambda: not ui.busy and r.card is not None); assert (tmp_path / "c.bin").stat().st_size == 8 << 20 and (tmp_path / "c.report.txt").exists() and r.card.waves[0].name == "Keys Set One"
     assert ui.target() == "card"; ui.engine.on(60); ui.engine.render(64); assert ui.engine.active == 1; ui.engine.panic()
@@ -96,21 +96,98 @@ def test_card_page(ui, tmp_path):
     ui.save(); assert len(Project.open(ui.p.folder).instruments) == 3
 
 
-def test_patch_page(ui, tmp_path):
+@pytest.fixture
+def pat(ui):
+    ui.lib.t.selectAll(); ui.lib.prep(); ui.wait(); ui.map.new(False); ui.wait(); ui.map.new(True); ui.wait(); ui.goto(ui.pat); ui.wait(); ui.pat.generate(); ui.wait(); return ui.pat
+
+
+@pytest.fixture
+def synth(pat):
+    """The real window wired to the simulated XP-30."""
+    from holley.midi.sim import SimXP30
+    m = pat.m; s = SimXP30(); m.link.sleep = lambda x: None; m.link.timeout = .4; s.reply = m.link.feed; m.out.port = m.midi.port = type("Port", (), {k: (lambda self, *a: None) for k in ("close_port", "delete", "cancel_callback")})(); m.out.send = s.receive; m.link._send = s.receive; m.out.name = m.midi.name = "Sim"; m._enable(); return s
+
+
+def settle(ui, f, n=400):
+    for _ in range(n):
+        if f(): return
+        ui.wait(); time.sleep(.005)
+    raise AssertionError("did not settle")
+
+
+def test_patch_library_and_files(pat, tmp_path):
     from holley.patch import syx
-    ui.lib.t.selectAll(); ui.lib.prep(); ui.wait(); ui.map.new(False); ui.wait(); ui.map.new(True); ui.wait(); w = ui.pat; ui.nav.setCurrentRow(4); ui.wait(); w.generate(); ui.wait()
-    assert w.t.rowCount() == 2 and len(ui.p.patches) == 2; w.generate(); assert len(ui.p.patches) == 2; q = w.cur
-    for v in range(6):                                  # every form builds and shows the stored values
-        w.g.button(v).click()
-        for g in range(w.gg.buttons().__len__()): w.gg.button(g).click(); assert w.w
-    before = [list(x) for x in q.tones]; ui.wait(); assert w.cur.tones == before
-    w.g.button(2).click(); w.gg.button(2).click(); w.w["cutoff"].setValue(64); ui.wait(); assert w.cur.t(0, "cutoff") == 64; ui.undo(); ui.wait(); assert w.cur.t(0, "cutoff") != 64; ui.redo(); ui.wait(); assert w.cur.t(0, "cutoff") == 64
-    w.gg.button(0).click(); w.w["vel_lo"].setValue(90); w.w["vel_hi"].setValue(40); ui.wait(); assert (w.cur.t(0, "vel_lo"), w.cur.t(0, "vel_hi")) == (40, 40)
-    w.g.button(1).click(); c = w.w["efx_type"]; c.setCurrentIndex(23); c.activated.emit(23); ui.wait(); assert w.cur.c("efx_type") == 23 and "_e7" in w.w and "_e8" not in w.w
-    w.name.setText("Hello XP"); w._rename(); ui.wait(); assert w.cur.name == "Hello XP"
-    w.export_one_to(str(tmp_path / "a.syx")); ui.wait(lambda: not ui.busy); (k, (com, ton)), = syx.read((tmp_path / "a.syx").read_bytes()).items(); assert k == (3, 0) and bytes(com[:8]) == b"Hello XP" and ton[0][0x51] == 64
+    w, ui = pat, pat.m; assert len(ui.p.patches) == 2; w.generate(); assert len(ui.p.patches) == 2; before = [list(x) for x in w.cur.tones], list(w.cur.common)
+    w.open = set(__import__("holley.ui.patchpage", fromlist=["SECTIONS"]).SECTIONS); w.more = set(w.open)
+    for v in range(4): w.g.button(v).click(); ui.wait()
+    w.g.button(0).click(); assert len([k for k in w.w if k[1] != "_wave"]) == 4 * (len(__import__("holley.patch.params", fromlist=["TONE"]).TONE) - 4) and (([list(x) for x in w.cur.tones], list(w.cur.common)) == before)      # every setting is on the page, and showing it changes nothing
+    w.name.setText("Hello XP"); w._rename(); ui.wait(); w.export_one_to(str(tmp_path / "a.syx")); ui.wait(lambda: not ui.busy); (k, (com, ton)), = syx.read((tmp_path / "a.syx").read_bytes()).items(); assert k == (3, 0) and bytes(com[:8]) == b"Hello XP"
     w.export_bank_to(str(tmp_path / "b.syx"), 10); ui.wait(lambda: not ui.busy); assert sorted(syx.read((tmp_path / "b.syx").read_bytes())) == [(17, 9), (17, 10)]
-    w.num.setValue(77); ui.wait(); w.import_file(str(tmp_path / "a.syx")); ui.wait(); assert len(ui.p.patches) == 3; box = ui.findChild(type(__import__("PySide6.QtWidgets", fromlist=["QMessageBox"]).QMessageBox())); assert "100" in box.text(); box.button(box.StandardButton.Yes).click(); ui.wait(); assert ui.p.settings["card_number"] == 100
+    w.num.setValue(77); ui.wait(); w.import_file(str(tmp_path / "a.syx")); ui.wait(); assert len(ui.p.patches) == 3; from PySide6.QtWidgets import QMessageBox; box = ui.findChild(QMessageBox); assert "100" in box.text(); box.button(QMessageBox.Yes).click(); ui.wait(); assert ui.p.settings["card_number"] == 100
     w.package_to(str(tmp_path)); ui.wait(lambda: not ui.busy, 60); assert (w.last / "project.json").exists() and ui.target() == "card"
     (tmp_path / "bad.syx").write_bytes(b"zzz"); w.import_file(str(tmp_path / "bad.syx")); assert ui.errs.pop()
     w.new(); w.duplicate(); w.delete(); ui.wait(); assert len(ui.p.patches) == 4; ui.save(); assert Project.open(ui.p.folder).patches == ui.p.patches
+
+
+def test_tones_edit_alone_and_together(pat):
+    w, ui = pat, pat.m; q = lambda t, k: w.cur.t(t, k); base = [list(x) for x in w.cur.tones]
+    for t in range(4): w.w[t, "cutoff"].setValue(20 + t); ui.wait()
+    assert [q(t, "cutoff") for t in range(4)] == [20, 21, 22, 23] and all(x[:0x51] + x[0x52:] == y[:0x51] + y[0x52:] for x, y in zip(w.cur.tones, base))
+    [w.head[t]["sel"].click() for t in (1, 3)]; w.c_link.click(); w.w[3, "reso"].setValue(55); ui.wait(); assert [q(t, "reso") for t in range(4)][1::2] == [55, 55] and q(0, "reso") != 55 and q(2, "reso") != 55
+    w.w[0, "reso"].setValue(9); ui.wait(); assert [q(t, "reso") for t in (0, 1, 3)] == [9, 55, 55]; ui.undo(); ui.undo(); ui.wait(); assert q(1, "reso") != 55 != q(3, "reso"); ui.redo(); ui.wait(); assert q(1, "reso") == 55
+    w._toggle(w.open, "Keys and velocity"); w.c_link.click(); w.w[0, "vel_lo"].setValue(90); w.w[0, "vel_hi"].setValue(40); ui.wait(); assert (q(0, "vel_lo"), q(0, "vel_hi")) == (40, 40)
+
+
+def test_envelope_dragging_and_tone_tools(pat):
+    w, ui = pat, pat.m; e = w.env[1, "Filter (TVF)"]; n = len(ui.undo_); p = e._pts()[2].toPoint(); QTest.mousePress(e, Qt.LeftButton, pos=p)
+    for d in range(1, 9): QTest.mouseMove(e, p + QPoint(-d, 2 * d))
+    QTest.mouseRelease(e, Qt.LeftButton, pos=p + QPoint(-8, 16)); ui.wait(); q = w.cur; assert q.t(1, "fenv_t2") < 40 and q.t(1, "fenv_l2") < 100 and q.t(0, "fenv_t2") == 40 and len(ui.undo_) == n + 1; ui.undo(); ui.wait(); assert w.cur.t(1, "fenv_t2") == 40
+    a = w.env[0, "Level (TVA)"]; p = a._pts()[5].toPoint(); QTest.mousePress(a, Qt.LeftButton, pos=p); QTest.mouseMove(a, p + QPoint(-10, -30)); QTest.mouseRelease(a, Qt.LeftButton, pos=p); ui.wait(); assert w.cur.t(0, "aenv_t4") < 30
+    w.w[0, "cutoff"].setValue(33); w.copy(0); w.paste(2); ui.wait(); assert w.cur.tones[2] == w.cur.tones[0] and w.cur.links[2] == w.cur.links[0]; w.cur.tone(0, reso=77, cutoff=11); w.copy_section(0, "Level (TVA)"); assert w.cur.t(3, "reso") != 77; w.copy_section(0, "Filter (TVF)"); ui.wait(); assert [w.cur.t(t, "reso") for t in range(4)] == [77] * 4 and w.cur.links[1] is None
+    w.init(2); ui.wait(); from holley.patch.params import blank_tone; assert w.cur.tones[2] == blank_tone() and w.cur.links[2] is None
+
+
+def test_mute_and_solo_change_the_sound_not_the_patch(pat):
+    w = pat; w.cur.tones[1][0] = w.cur.tones[2][0] = 1; s = [list(x) for x in w.cur.tones]; on = lambda: [t[0] for t in w.sounding()[1]]; assert on() == [1, 1, 1, 0]; w.head[1]["mute"].click(); assert on() == [1, 0, 1, 0]; w.head[2]["solo"].click(); assert on() == [0, 0, 1, 0]; w.head[3]["solo"].click(); assert on() == [0, 0, 1, 0] and w.cur.tones == s
+    w.head[2]["solo"].click(); w.head[3]["solo"].click(); w.head[1]["mute"].click(); assert on() == [1, 1, 1, 0]
+
+
+def test_wave_browser(pat, tmp_path):
+    from holley.ui.patchpage import WaveBrowser
+    w, ui = pat, pat.m; b = WaveBrowser(w, 1); assert b.tb.rowCount() == 2; b.tb.selectRow(1); b.use(); ui.wait(); assert w.cur.links[1][0] == list(ui.p.instruments)[1] and w.cur.tones[1][0] == 1 and "Card:" in w.w[1, "_wave"].text() and w.sounding()[1][1][1:5] == [2, 100, 0, 1]
+    old = dict(ui.wave_names); b = WaveBrowser(w, 2); b.src.setCurrentIndex(2); assert b.tb.rowCount() == 193; (tmp_path / "n.csv").write_text("1,First\n150,My Wave\n"); b.load_file(str(tmp_path / "n.csv")); b.q.setText("my w"); assert b.tb.rowCount() == 1; b.use(); ui.wait(); assert w.cur.tones[2][:5] == [1, 0, 2, 9, 5] and w.cur.links[2] is None and "My Wave" in w.w[2, "_wave"].text(); ui.wave_names = old
+    b = WaveBrowser(w, 3); n = [b.src.itemText(i) for i in range(b.src.count())]; assert "Session board (built in)" in n; b.src.setCurrentIndex(b.src.count() - 1); b.board.setValue(7); b.tb.selectRow(4); b.use(); ui.wait(); assert w.cur.tones[3][1:5] == [2, 7, 0, 4]
+
+
+def test_models_switch_off_what_they_lack(pat, tmp_path):
+    w, ui = pat, pat.m
+    def model(k): w.model.setCurrentIndex(w.model.findData(k)); w.model.activated.emit(0); ui.wait()
+    model("jv1080"); w.g.button(1).click(); assert not w.w[None, "category"].isEnabled() and not w.w[None, "clock"].isEnabled() and w.w[None, "level"].isEnabled(); from holley.patch import syx; w.export_one_to(str(tmp_path / "j.syx")); ui.wait(lambda: not ui.busy); assert b"\xf7" in (tmp_path / "j.syx").read_bytes() and len((tmp_path / "j.syx").read_bytes()) == 689 - 2
+    model("xp5080"); w.g.button(1).click(); assert not w.w[None, "category"].isEnabled() and w.w[None, "clock"].isEnabled()
+    for k in ("jv80", "jd990", "xv", "fa76"): model(k); assert not w.stack.isEnabled() and not w.a_one.isEnabled() and not w.a_bank.isEnabled() and "different patch format" in w.l_syn.text(); w.export_one_to(str(tmp_path / "no.syx")) if False else None
+    model("xp30"); assert w.stack.isEnabled()
+
+
+def test_synth_identify_fetch_live_and_protected_write(pat, synth, tmp_path):
+    from holley.patch import syx
+    from holley.patch.params import blank_common, blank_tone
+    from holley.ui.patchpage import WriteDialog
+    w, ui, s = pat, pat.m, synth; user = {a: b for a, b in s.mem.items() if a >= syx.linear((0x11, 0, 0, 0))}; same = lambda: all(s.mem[a] == b for a, b in user.items())
+    assert w.c_live.isEnabled(); w.identify(); ui.wait(lambda: not ui.busy); assert "XP-30" in ui.l_status.text(); w.c_live.click(); settle(ui, lambda: s.patch(syx.TEMP) == w.sounding()); w.w[0, "cutoff"].setValue(17); settle(ui, lambda: s.patch(syx.TEMP)[1][0][0x51] == 17)
+    w.head[0]["mute"].click(); settle(ui, lambda: s.patch(syx.TEMP)[1][0][0] == 0); w.head[0]["mute"].click(); ui.undo(); settle(ui, lambda: s.patch(syx.TEMP) == w.sounding()); assert same() and s.errors == []; w.c_live.click()
+    ui.wait(); n = len(ui.p.patches); w.fetch_range(3, 5); ui.wait(lambda: not ui.busy); assert len(ui.p.patches) == n + 3 and w.cur.name == "Factory 003"; w.fetch_current(); ui.wait(lambda: not ui.busy); assert len(ui.p.patches) == n + 4 and same()
+    w.backup_to(str(tmp_path / "bk.syx"), 1, 4); ui.wait(lambda: not ui.busy); assert len(syx.read((tmp_path / "bk.syx").read_bytes())) == 4 and same()
+    d = WriteDialog(w, 2); assert not d.go.isEnabled(); d.c.setChecked(True); assert d.go.isEnabled(); d.s.setValue(7); assert not d.go.isEnabled() and "USER 007" in d.c.text(); d.all.setChecked(True); assert "USER 007 to 008" in d.l.text() and same()
+    w._choose(list(ui.p.patches)[0]); s.exclusive_protect = True; w.write_confirmed(7, False); ui.wait(lambda: not ui.busy); assert "Exclusive Protect" in ui.errs.pop()[1] and same(); s.exclusive_protect = False
+    w.write_confirmed(7, False); ui.wait(lambda: not ui.busy); assert bytes(s.patch(syx.user(6))[0][:12]).decode().rstrip() == w.cur.name and bytes(s.patch(syx.user(5))[0][:11]) == b"Factory 006" and list((ui.p.folder / "synth backups").glob("*.syx")) and s.errors == []
+
+
+def test_keys_play_the_synth(pat, synth):
+    w, ui, s = pat, pat.m, synth; w.c_keys.click(); s.notes.clear(); ui.play(60, "ui"); ui.note_off(60, "ui"); ui.engine.render(64); assert [m.hex() for m in s.notes] == ["903c64", "803c40"] and ui.engine.active == 0; s.notes.clear(); ui.b_keys.click(); assert any(m[1] == 123 for m in s.notes); ui.b_keys.click(); w.c_keys.click(); ui.wait(); ui.play(ui.ins.zones[0].lo, "ui"); ui.engine.render(64); assert ui.engine.active == 1
+
+
+def test_combine_two_sounds(ui):
+    a, b = (next(x.id for x in ui.p.assets.values() if n in x.name) for n in ("Organ", "Pad")); y = ui.lay; ui.goto(y)
+    for k, i in (("a", a), ("b", b)): c = y.w[k]["asset"]; c.setCurrentIndex(c.findData(i))
+    y._changed(); ui.wait(lambda: not y.t.isActive() and y.audio is not None); y.w["b"]["gain_db"].setValue(-6); ui.wait(lambda: not y.t.isActive()); ui.wait(); ui.engine.on(60); ui.engine.render(64); assert ui.engine.active == 1; ui.engine.panic()
+    y.name.setText("Layered"); y.make(); ui.wait(lambda: not ui.busy); assert ui.cur.name == "Layered" and len(ui.p.assets) == 8 and ui.cur.layer["b"]["gain_db"] == -6; ui.undo(); ui.wait(); assert len(ui.p.assets) == 7

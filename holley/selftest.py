@@ -35,9 +35,13 @@ def checks(progress=lambda i, n: True):
         from .package import export_package; from .patch.model import from_instrument
         p = S["p"]; p.instruments["c"] = I = Instrument("c", "Self test", p.auto_map([a.id for a in p.assets.values() if a.recipe.pitched])); q, _ = from_instrument(p, I, 100); p.patches[q.id] = q
         out, r, _, n = export_package(p, T, 1, date="2026-01-01"); assert n == 1 and len(r["checks"]) == 8; return f"{sum(x.is_file() for x in out.rglob('*'))} files, SYX and project read back"
+    def synth():
+        from .midi.sim import pair; from .patch import syx; from .patch.params import blank_common, blank_tone
+        l, s, _ = pair(); c, t = blank_common("Self test"), [blank_tone() for _ in range(4)]; t[1][0x51] = 40; assert l.identify()[0][0].key == "xp30"; l.send_temp(c, t); assert l.read_patch() == (c, t)
+        l.write_user([(c, t)], 9, T / "old.syx", True); assert s.patch(syx.user(8)) == (c, t) and not s.errors; return "simulated XP-30 only"
     def drivers():
         import sounddevice as sd, rtmidi; return f"{sd.get_portaudio_version()[1].split(',')[0]}, {len(Engine.devices())} outputs, {len(MidiIn.ports())} MIDI inputs"
-    T_ = [("Import and pitch detection", imp), ("Smart Loop", loop), ("WAV and SFZ export", export), ("Playback engine", play), ("Project storage", store), ("Card image build and decode", card), ("XP-30 patches and export package", package), ("Audio and MIDI libraries", drivers)]
+    T_ = [("Import and pitch detection", imp), ("Smart Loop", loop), ("WAV and SFZ export", export), ("Playback engine", play), ("Project storage", store), ("Card image build and decode", card), ("XP-30 patches and export package", package), ("Synthesizer messages", synth), ("Audio and MIDI libraries", drivers)]
     for i, (n, f) in enumerate(T_):
         if not progress(i, len(T_)): break
         try: out.append((n, True, f()))

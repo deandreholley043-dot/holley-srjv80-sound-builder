@@ -13,6 +13,7 @@ from .analysis import analyze, levels
 from . import sfz, smartloop
 from .patch.model import Patch
 from .patch.params import problems as patch_problems
+from .patch.profiles import PROFILES
 from .wavio import write_wav
 
 SCHEMA = 1
@@ -55,6 +56,7 @@ class Asset:
     kind: str = ""                 # user override of the detected sound type
     loop_state: str = "none"       # none | passed | review | manual | locked
     recipe: Recipe = field(default_factory=Recipe)
+    layer: dict = field(default_factory=dict)      # how a combined sound was made; empty for imports
 
     @property
     def sound_kind(self): return self.kind or self.analysis.get("kind", {}).get("kind", "lead")
@@ -90,7 +92,7 @@ class Project:
         self.folder = Path(folder); self.name = self.folder.name.removesuffix(".holley")
         self.assets: OrderedDict[str, Asset] = OrderedDict(); self.instruments: OrderedDict[str, Instrument] = OrderedDict()
         self.patches: OrderedDict[str, Patch] = OrderedDict(); self.wav_files: dict = {}
-        self.settings = dict(keyboard=True, a4=440.0, card_number=100, card_slot="D", device_id=17)
+        self.settings = dict(keyboard=True, a4=440.0, card_number=100, card_slot="D", device_id=17, profile="xp30")
         self._cache: OrderedDict = OrderedDict(); self._lock = threading.RLock()
 
     # ---- storage
@@ -127,7 +129,7 @@ class Project:
                 if re.fullmatch(r"[0-9a-f]{64}", h) and f.is_relative_to(p.folder.resolve()): p.wav_files[h] = rel
             p.name = str(d.get("name") or p.name) if p.wav_files else p.name
             p.settings.update(d.get("settings", {}))
-            if not 1 <= int(p.settings["card_number"]) <= 127 or p.settings["card_slot"] not in ("D", "E") or not 1 <= int(p.settings["device_id"]) <= 32: raise ValueError("bad card settings")
+            if not 1 <= int(p.settings["card_number"]) <= 127 or p.settings["profile"] not in PROFILES or p.settings["card_slot"] not in tuple("ABCDEFGH") or not 1 <= int(p.settings["device_id"]) <= 32: raise ValueError("bad card settings")
         except (KeyError, TypeError, ValueError) as e: raise ProjectError(f"project.json is damaged: {e}")
         return p
 

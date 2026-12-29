@@ -31,7 +31,7 @@ def rnd(seed):
 @pytest.mark.parametrize("seed", range(25))
 def test_sysex_and_card_record_roundtrip(seed):
     c, t = rnd(seed); assert problems(c, t) == []
-    b = syx.patch_messages(c, t, syx.user(127)); assert len(b) == 645 and max(len(m) for m in b.split(b"\xf0")) < 256 and syx.read(b) == {(0x11, 127): (c, t)}
+    b = syx.patch_messages(c, t, syx.user(127)); assert len(b) == 645 + 4 * 11 and max(len(m) for m in b.split(b"\xf0")[1:]) - 10 <= 128 and syx.read(b) == {(0x11, 127): (c, t)}
     r = cardtable.pack(c, t); assert len(r) == 401 and reader._unpack(r) == (c, t)
 
 
@@ -46,7 +46,7 @@ def test_every_parameter_has_its_own_byte_and_fits():
 
 def test_damaged_sysex_is_rejected():
     b = bytearray(syx.patch_messages(*rnd(1)))
-    for i in (12, 200, 640):
+    for i in (12, 200, 680):
         x = bytearray(b); x[i] ^= 1
         with pytest.raises(syx.SyxError): syx.read(bytes(x))
     for x in (b[:-1], b"", b[:85], b"junk"):
@@ -58,7 +58,7 @@ def test_bank_limits(tmp_path):
     items = [rnd(i) for i in range(3)]; write_bank(tmp_path / "b.syx", items, 126); assert sorted(syx.read((tmp_path / "b.syx").read_bytes())) == [(17, 125), (17, 126), (17, 127)]
     for a in ((items, 127), ([], 1), (items, 0)):
         with pytest.raises(ProjectError): write_bank(tmp_path / "c.syx", *a)
-    write_bank(tmp_path / "full.syx", [rnd(i) for i in range(128)], 1); assert len((tmp_path / "full.syx").read_bytes()) == 128 * 645
+    write_bank(tmp_path / "full.syx", [rnd(i) for i in range(128)], 1); assert len((tmp_path / "full.syx").read_bytes()) == 128 * 689
 
 
 @pytest.fixture

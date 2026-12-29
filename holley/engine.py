@@ -163,8 +163,8 @@ class Engine:
 
 
 class MidiIn:
-    """Optional MIDI input. This version never opens a MIDI output."""
-    def __init__(self, engine, on_note=lambda *_: None): self.e, self.port, self.name, self.cb = engine, None, "", on_note
+    """MIDI input: notes go to the engine, SysEx to the synthesizer link."""
+    def __init__(self, engine, on_note=lambda *_: None, on_sysex=lambda m: None): self.e, self.port, self.name, self.cb, self.sysex = engine, None, "", on_note, on_sysex
 
     @staticmethod
     def ports():
@@ -178,11 +178,12 @@ class MidiIn:
         import rtmidi
         m = rtmidi.MidiIn(name="Holley Sound Builder"); ports = m.get_ports()
         if name not in ports: m.delete(); raise OSError(f"MIDI input '{name}' is not connected")
-        m.open_port(ports.index(name)); m.set_callback(self._msg); self.port, self.name = m, name
+        m.open_port(ports.index(name)); m.ignore_types(sysex=False, timing=True, active_sense=True); m.set_callback(self._msg); self.port, self.name = m, name
 
     def _msg(self, ev, _d=None): self.handle(ev[0])
 
     def handle(self, b):
+        if b and b[0] == 0xF0: self.sysex(bytes(b)); return
         if len(b) < 3: return
         k = b[0] & 0xF0
         if k == 0x90 and b[2]: self.e.on(b[1], b[2], "midi"); self.cb(b[1], True)
@@ -193,3 +194,32 @@ class MidiIn:
     def close(self):
         if self.port: self.port.cancel_callback(); self.port.close_port(); self.port.delete()
         self.port, self.name = None, ""; self.e.release_source("midi")
+
+
+class MidiOut:
+    """MIDI output. Opened only when the user picks a port in Settings."""
+    def __init__(self): import threading; self.port, self.name, self.lock = None, "", threading.Lock()
+
+    @staticmethod
+    def ports():
+        try:
+            import rtmidi
+            m = rtmidi.MidiOut(name="Holley Sound Builder"); p = m.get_ports(); m.delete(); return p
+        except Exception: return []
+
+    def open(self, name):
+        self.close()
+        import rtmidi
+        m = rtmidi.MidiOut(name="Holley Sound Builder"); ports = m.get_ports()
+        if name not in ports: m.delete(); raise OSError(f"MIDI output '{name}' is not connected")
+        m.open_port(ports.index(name)); self.port, self.name = m, name
+
+    def send(self, msg):
+        with self.lock:
+            if not self.port: raise OSError("No MIDI output is open")
+            self.port.send_message(list(msg))
+
+    def close(self):
+        with self.lock:
+            if self.port: self.port.close_port(); self.port.delete()
+            self.port, self.name = None, ""
