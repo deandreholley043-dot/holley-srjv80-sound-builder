@@ -35,6 +35,7 @@ def from_instrument(ins, use, number):
         if n is None: bad.append(f"key {z.lo}: its wave is not on the card"); continue
         d = notes[z.lo]; cents = round(z.tune * 100); semi = round(cents / 100)
         d[0], d[3], d[4], d[7], d[0x0C], d[0x0D], d[0x29], d[0x33], d[0x39] = 1, n >> 4, n & 15, z.mute, 60 + semi, 50 + cents - 100 * semi, z.level, 64 + z.pan, z.reverb
+        if ins.bright: d[0x1A], d[0x1B], d[0x1E], d[0x1F] = 1, 90, 63 + 40, 100      # low-pass; full velocity opens it completely. Starting points, to be tuned by ear
     c = name_bytes(ins.card_name or ins.name); return c, notes, bad + problems(c, notes)
 
 

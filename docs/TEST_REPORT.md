@@ -1,6 +1,6 @@
-# Test report, version 0.6.0 (2026-12-29)
+# Test report, version 0.6.1 (2026-12-29)
 
-253 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
+254 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
 
 | Requirement | Result | How |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | One-off comparison, not part of the 253 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 254 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |

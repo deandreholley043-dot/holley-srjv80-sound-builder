@@ -692,7 +692,7 @@ class MapPage(QWidget):
         self.msg = label("", None, True); V.addWidget(self.msg); self.t = table(["Sound", "Low key", "High key", "Low velocity", "High velocity", "Root", "Loop"], 0); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.itemSelectionChanged.connect(self._sel); self.t.setMinimumHeight(112); V.addWidget(self.t, 3)
         self.lo, self.hi = NoteSpin(), NoteSpin(); self.lv, self.hv = QSpinBox(minimum=1, maximum=127), QSpinBox(minimum=1, maximum=127); self.b_z = button("Remove zone", self.rem); w = []
         for q, k, t in ((self.lo, "lo", "Low key"), (self.hi, "hi", "High key"), (self.lv, "lovel", "Low velocity"), (self.hv, "hivel", "High velocity")): q.setKeyboardTracking(False); q.setMinimumWidth(66); q.setAccessibleName(t); q.valueChanged.connect(lambda v, k=k: self._set(k, v)); x = label(t, "muted"); w += [x, q]; q.lab = x
-        self.b_add = button("Add selected sounds", self.add); self.ed = card(row(*w, self.b_z, self.b_add)); V.addWidget(self.ed)
+        self.b_add = button("Add selected sounds", self.add); self.c_br = QCheckBox("Harder hits brighter"); self.c_br.setToolTip("Uses the synth's own filter in the Rhythm Set. You hear it on the synth, not in the app."); self.c_br.clicked.connect(self._bright); self.ed = card(row(*w, self.b_z, self.b_add, self.c_br)); V.addWidget(self.ed)
         self.d_key = QComboBox(); [self.d_key.addItem(f"{note_name(k)}  {NAMES.get(k, 'Extra sound')}", k) for k in range(27, 99)]; self.d_key.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.d_key.setMinimumContentsLength(15); self.d_key.setAccessibleName("Drum"); self.d_key.activated.connect(lambda _: self._drum()); self.dz = {}; w = [self.d_key]
         for k, t, lo, hi in (("level", "Level", 0, 127), ("pan", "Pan", -64, 63), ("mute", "Mute group", 0, 31), ("reverb", "Reverb", 0, 127), ("tune", "Tune", -24, 24)):
             q = QDoubleSpinBox(decimals=2) if k == "tune" else QSpinBox(); q.setRange(lo, hi); q.setKeyboardTracking(False); q.setAccessibleName(t); q.valueChanged.connect(lambda v, k=k: self._set(k, v)); self.dz[k] = q; w += [label(t, "muted"), q]
@@ -706,7 +706,7 @@ class MapPage(QWidget):
         for i, z in enumerate(Z):
             a = P.assets[z.asset]; r = a.recipe; root = z.lo if I.rhythm or I.drum and not r.pitched else r.root; rows.append((z.lo, z.hi, z.lovel, z.hivel, root, a.name))
             for c, v in enumerate((a.name, note_name(z.lo), NAMES.get(z.lo, "Extra sound") if I.rhythm else note_name(z.hi), z.lovel, z.hivel, f"Group {z.mute}" if I.rhythm and z.mute else "" if I.rhythm else note_name(root), STYLES[r.loop_style][0])): self.t.setItem(i, c, cell(v))
-        kit = bool(I and I.rhythm); self.t.setHorizontalHeaderLabels(["Sound", "Key" if kit else "Low key", "Drum" if kit else "High key", "Low velocity", "High velocity", "Mute" if kit else "Root", "Loop"]); self.kd.setVisible(kit); self.lo.lab.setText("Key" if kit else "Low key"); [x.setVisible(not kit) for x in (self.hi, self.hi.lab)]
+        kit = bool(I and I.rhythm); self.t.setHorizontalHeaderLabels(["Sound", "Key" if kit else "Low key", "Drum" if kit else "High key", "Low velocity", "High velocity", "Mute" if kit else "Root", "Loop"]); self.kd.setVisible(kit); self.c_br.setVisible(kit); self.c_br.setChecked(bool(kit and I.bright)); self.lo.lab.setText("Key" if kit else "Low key"); [x.setVisible(not kit) for x in (self.hi, self.hi.lab)]
         self.v.kit = kit; sel = min(sel, len(Z) - 1); self.v.set(rows, sel); self.quiet = False
         if sel >= 0: self.t.selectRow(sel)
         self._fields(); pr = P.map_problems(I) if I else []
@@ -743,6 +743,7 @@ class MapPage(QWidget):
         self.m.checkpoint(); n, k = "Drum kit" if drum else "Instrument", 1
         while f"{n} {k}" in {i.name for i in P.instruments.values()}: k += 1
         I = Instrument(uuid.uuid4().hex[:12], f"{n} {k}", P.auto_map(ids, drum), drum); P.instruments[I.id] = I; self.m.ins = I; self.m.targets.button(3).setChecked(True); self.m.changed(); self.m.say(f"Mapped {len(ids)} sounds" + (f"; left out {len(un)} unpitched" if un and not drum else ""))
+    def _bright(self, v): self.m.checkpoint(); self.m.ins.bright = bool(v); self.m.changed(False)
     def _drum(self):
         z, k = self._z(), self.d_key.currentData()
         if self.quiet or not z or z.lo == k: return

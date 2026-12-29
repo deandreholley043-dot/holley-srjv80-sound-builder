@@ -78,3 +78,8 @@ def test_channel_10_plays_the_kit_and_open_hat_is_cut():
     m.handle([0x90, 46, 127]); a = e.render(4800); assert abs(a[-1, 0] - .1) < 1e-3; m.handle([0x80, 46, 0]); e.panic(); e.render(4800)
     m.handle([0x99, 46, 127]); m.handle([0x99, 36, 127]); assert abs(e.render(4800)[-1, 0] - .6) < 1e-3; m.handle([0x99, 42, 127]); e.render(4800); assert abs(e.render(480)[-1, 0] - .7) < 1e-3
     m.handle([0x89, 36, 0]); assert abs(e.render(4800)[-1, 0] - .7) < 1e-3
+
+
+def test_harder_hits_open_the_filter_and_it_can_be_off(P):
+    i, = setup(P, [a.id for a in P.add("Kick")], "K")["instruments"]; P.instruments[i.id] = i; get = lambda: finished_kits(P, plan_use(P, options(P)), 100)[0][2]; f = lambda d: (d[0x1A], d[0x1B], d[0x1E], d[0x1F]); n = get(); assert f(n[36]) == (1, 90, 103, 100) and f(n[40]) == f(rhythm.BLANK); i.bright = False; assert f(get()[36]) == f(rhythm.BLANK)
+    P.save(); assert Project.open(P.folder).instruments[i.id].bright is False

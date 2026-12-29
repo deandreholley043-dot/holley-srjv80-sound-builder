@@ -1,6 +1,6 @@
 # Holley SR-JV80 Sound Builder
 
-Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.6.0 adds a drum and percussion auto-map.
+Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.6.1 adds a drum and percussion auto-map.
 
 ## What works now
 

@@ -88,6 +88,7 @@ class Instrument:
     drum: bool = False
     on_card: bool = True
     rhythm: bool = False         # drum kit on fixed keys: one card wave per drum, played by a Rhythm Set on channel 10
+    bright: bool = True          # Rhythm Set: the synth's filter opens as you hit harder
     card_name: str = ""          # up to 12 characters; empty = use the name
 
 

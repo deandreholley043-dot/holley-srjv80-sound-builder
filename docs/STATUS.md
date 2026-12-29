@@ -1,6 +1,6 @@
 # Status against the handoff specification
 
-Version 0.6.0: stages 1 and 3, with the four-tone patch editor. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
+Version 0.6.1: stages 1 and 3, with the four-tone patch editor. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
 
 ## Functional requirements
 

@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.6.0. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.6.1. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -77,6 +77,8 @@ file name and puts the drum on its General MIDI key, so every kit has the same l
 - **Several takes:** some drums have two keys, such as Snare 1 and Snare 2. Further takes go on the same key of kit B, C and so on.
 - **Strengths:** `Snare soft` and `Snare hard` become velocity layers in the app and in SFZ.
 - **Mute groups:** a closed hi-hat stops an open one. Triangle, whistle, guiro, cuica and surdo pairs do the same.
+- **Harder hits brighter:** on by default. As on synths of that era, one sample per key is made livelier by level and filter,
+  not by switching samples. You hear the filter on the synth, not in the app. Untick it to leave the samples untouched.
 - **Channel 10:** notes arriving on MIDI channel 10 always play the drum kit; other channels play whatever you are working on.
 
 **On the synthesizer** a kit becomes a **Rhythm Set**. It always plays on Part 10, which listens to MIDI channel 10 unless you
