@@ -9,7 +9,7 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 184 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |
