@@ -86,7 +86,7 @@ def _prepare(p, a, opt, issues):
         issues.append(Issue("note", a.name, "Stereo was averaged to mono."))
     if src.looped and not r.looped: issues.append(Issue("error", a.name, "The loop is too short at 32 kHz. Find a longer loop.")); return None
     y = render(p.original(a), a.rate, r, crossfade=not (r.looped and (src.rate or a.rate) != RATE))
-    if r.looped and (src.rate or a.rate) != RATE:        # frame positions were rounded: nudge the end to the best join
+    if r.looped and (src.rate or a.rate) != RATE and r.loop_style != "piano":        # a piano loop is built to fit; frame positions were rounded: nudge the end to the best join
         best = max((smartloop.measure(y, RATE, r.loop_start, e, None, False) for e in range(max(r.loop_start + 4, r.loop_end - 4), min(len(y), r.loop_end + 4) + 1)),
                    key=lambda l: (-l.metrics["jump"] - (1 - (l.metrics["corr"] or 0))))
         r.loop_end = best.end

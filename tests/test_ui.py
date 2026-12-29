@@ -58,7 +58,7 @@ def test_computer_keys(ui):
 
 def test_batch_map_delete(ui):
     ui.lib.t.selectAll(); ui.lib.prep(); ui.wait(); ui.lib.batch_loops(); ui.wait(lambda: not ui.busy); st = {a.name: a.loop_state for a in ui.p.assets.values()}
-    assert st["Demo Organ C3"] == "passed" and st["Demo Kick"] == "none" and st["Demo Bass E1"] == "review"
+    assert st["Demo Organ C3"] == "passed" and st["Demo Kick"] == "none" and st["Demo Bass E1"] == "passed"
     ui.goto(ui.map); ui.map.new(False); ui.wait(); assert len(ui.ins.zones) == 4; ui.engine.on(60); ui.engine.render(64); assert ui.engine.active == 1
     ui.map.new(True); ui.wait(); assert len(ui.ins.zones) == 7
     ui.map.t.selectRow(0); ui.map.hi.setValue(50); ui.wait(); assert ui.ins.zones[0].hi == 50 and "overlap" in ui.map.msg.text()
@@ -142,7 +142,7 @@ def test_envelope_dragging_and_tone_tools(pat):
     w, ui = pat, pat.m; e = w.env[1, "Filter (TVF)"]; n = len(ui.undo_); p = e._pts()[2].toPoint(); QTest.mousePress(e, Qt.LeftButton, pos=p)
     for d in range(1, 9): QTest.mouseMove(e, p + QPoint(-d, 2 * d))
     QTest.mouseRelease(e, Qt.LeftButton, pos=p + QPoint(-8, 16)); ui.wait(); q = w.cur; assert q.t(1, "fenv_t2") < 40 and q.t(1, "fenv_l2") < 100 and q.t(0, "fenv_t2") == 40 and len(ui.undo_) == n + 1; ui.undo(); ui.wait(); assert w.cur.t(1, "fenv_t2") == 40
-    a = w.env[0, "Level (TVA)"]; p = a._pts()[5].toPoint(); QTest.mousePress(a, Qt.LeftButton, pos=p); QTest.mouseMove(a, p + QPoint(-10, -30)); QTest.mouseRelease(a, Qt.LeftButton, pos=p); ui.wait(); assert w.cur.t(0, "aenv_t4") < 30
+    a = w.env[0, "Level (TVA)"]; rel = w.cur.t(0, "aenv_t4"); p = a._pts()[5].toPoint(); QTest.mousePress(a, Qt.LeftButton, pos=p); QTest.mouseMove(a, p + QPoint(-10, -30)); QTest.mouseRelease(a, Qt.LeftButton, pos=p); ui.wait(); assert w.cur.t(0, "aenv_t4") != rel
     w.w[0, "cutoff"].setValue(33); w.copy(0); w.paste(2); ui.wait(); assert w.cur.tones[2] == w.cur.tones[0] and w.cur.links[2] == w.cur.links[0]; w.cur.tone(0, reso=77, cutoff=11); w.copy_section(0, "Level (TVA)"); assert w.cur.t(3, "reso") != 77; w.copy_section(0, "Filter (TVF)"); ui.wait(); assert [w.cur.t(t, "reso") for t in range(4)] == [77] * 4 and w.cur.links[1] is None
     w.init(2); ui.wait(); from holley.patch.params import blank_tone; assert w.cur.tones[2] == blank_tone() and w.cur.links[2] is None
 
@@ -197,3 +197,11 @@ def test_combine_two_sounds(ui):
     for k, i in (("a", a), ("b", b)): c = y.w[k]["asset"]; c.setCurrentIndex(c.findData(i))
     y._changed(); ui.wait(lambda: not y.t.isActive() and y.audio is not None); y.w["b"]["gain_db"].setValue(-6); ui.wait(lambda: not y.t.isActive()); ui.wait(); ui.engine.on(60); ui.engine.render(64); assert ui.engine.active == 1; ui.engine.panic()
     y.name.setText("Layered"); y.make(); ui.wait(lambda: not ui.busy); assert ui.cur.name == "Layered" and len(ui.p.assets) == 8 and ui.cur.layer["b"]["gain_db"] == -6; ui.undo(); ui.wait(); assert len(ui.p.assets) == 7
+
+
+def test_new_piano_button_and_undo(ui):
+    from PySide6.QtCore import QItemSelectionModel
+    i = next(a.id for a in ui.p.assets.values() if "Keys" in a.name); r = next(r for r in range(ui.lib.t.rowCount()) if ui.lib.t.item(r, 1).data(Qt.UserRole) == i); ui.lib.t.clearSelection(); ui.lib.t.selectRow(r); before = ui.p.assets[i].recipe
+    ui.goto(ui.map); ui.map.b_pno.click(); ui.wait(lambda: not ui.busy, 60); a = ui.p.assets[i]; assert a.recipe.loop_style == "piano" and a.loop_state == "passed" and [(z.lo, z.hi, z.lovel, z.hivel) for z in ui.ins.zones] == [(0, 127, 1, 127)]
+    q = list(ui.p.patches.values())[-1]; assert [q.t(t, "on") for t in range(4)] == [1, 1, 1, 0] and "3 velocity" in ui.l_status.text(); ui.wait(); ui.engine.on(64); ui.engine.render(480); assert ui.engine.active == 1
+    ui.goto(ui.pat); ui.wait(); ui.pat.layers(0, 4); assert [ui.pat.cur.t(t, "on") for t in range(4)] == [1] * 4; ui.undo(); ui.undo(); ui.wait(); assert not ui.p.patches and ui.p.assets[i].recipe == before

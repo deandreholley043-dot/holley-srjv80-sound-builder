@@ -7,6 +7,7 @@ from functools import lru_cache
 import numpy as np
 from scipy import signal
 from . import DSP_VERSION
+from .pianoloop import render_tail
 from .loopstyles import crossfade_loop, bake_forward, ONESHOT, STYLES
 
 RATES = [8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 96000]
@@ -43,11 +44,16 @@ class Recipe:
 
     def key(self, sha: str) -> str:
         d = self.to_dict()
-        for k in ("root", "cents", "pitched"): d.pop(k)         # do not alter the audio
+        if not self.tail:
+            for k in ("root", "cents", "pitched"): d.pop(k)     # do not alter the audio
         if not self.crossfade_ms:
             for k in ("loop_style", "loop_start", "loop_end", "crossfade_curve"): d.pop(k)
         return hashlib.sha256(json.dumps([sha, DSP_VERSION, d], sort_keys=True).encode()).hexdigest()
 
+    @property
+    def tail(self): return self.loop_style == "piano" and self.looped and self.crossfade_ms > 0 and self.pitched
+    @property
+    def f0(self): return 440 * 2 ** ((self.root + self.cents / 100 - 69) / 12)
     @property
     def looped(self): return self.loop_style not in ONESHOT and self.loop_end - self.loop_start >= 4
 
@@ -87,7 +93,8 @@ def render(x, src: int, r: Recipe, crossfade=True):
             if head: y[:n] *= ramp
             else: y[-n:] *= ramp[::-1]
     y = resample(y, src, out_rate(r, src))
-    if crossfade and r.crossfade_ms and r.looped:
+    if r.tail: y = render_tail(y, out_rate(r, src), r.loop_start, min(r.loop_end, len(y)), int(r.crossfade_ms / 1000 * out_rate(r, src)), r.f0)
+    elif crossfade and r.crossfade_ms and r.looped and r.loop_style != "piano":
         le = min(r.loop_end, len(y))
         y = crossfade_loop(y, r.loop_start, le, int(r.crossfade_ms / 1000 * out_rate(r, src)), r.crossfade_curve)
     return y

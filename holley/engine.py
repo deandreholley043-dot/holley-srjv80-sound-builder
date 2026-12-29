@@ -26,6 +26,7 @@ class Sound:
     track: bool = True             # follow the keyboard
     gain: float = 1.0
     hold: bool = False             # drum: ignore note-off
+    decay: float = 0.0             # dB per second once the loop is reached (piano loops)
 
     @staticmethod
     def make(x, rate, pitch, style="oneshot", ls=0, le=0, **k):
@@ -35,11 +36,12 @@ class Sound:
 
 
 class Voice:
-    __slots__ = ("s", "note", "pos", "inc", "gain", "env", "step", "style", "held", "sus", "dead", "last", "src")
+    __slots__ = ("s", "note", "pos", "inc", "gain", "env", "step", "style", "held", "sus", "dead", "last", "src", "erate", "end")
 
     def __init__(s, snd: Sound, note, vel, rate, src):
         s.s, s.note, s.src = snd, note, src
         s.inc = snd.rate / rate * (2 ** ((note - snd.pitch) / 12) if snd.track else 1.0)
+        s.erate = rate; s.end = snd.ls + 90 / snd.decay * s.inc * rate if snd.decay else math.inf
         s.pos, s.gain, s.env, s.step = 0.0, snd.gain * (vel / 127) ** 1.5, 1.0, 0.0
         s.style, s.held, s.sus, s.dead, s.last = snd.style, True, False, False, 0
 
@@ -60,9 +62,10 @@ class Voice:
         y = ((c3 * f + c2) * f + c1) * f + y1
         g = np.full(n, s.env, np.float32) if not s.step else np.clip(s.env + s.step * np.arange(1, n + 1), 0, 1).astype(np.float32)
         if s.pos == 0: k = min(n, 32); g[:k] *= np.linspace(0, 1, k, dtype=np.float32) if s.style in ONESHOT else 1
+        if s.s.decay and p[-1] > s.s.ls: g = g * np.power(10, -s.s.decay / 20 * np.maximum(0, p - s.s.ls) / (s.inc * s.erate), dtype=np.float32)
         out += y * (g * s.gain)[:, None]
-        s.env = float(g[-1]); s.last = int(idx[1][-1]); s.pos += s.inc * n
-        if s.last < 0 or (s.step and s.env <= 0): s.dead = True
+        s.env = float(g[-1]) if not s.s.decay else max(0.0, min(1.0, s.env + s.step * n)); s.last = int(idx[1][-1]); s.pos += s.inc * n
+        if s.last < 0 or s.pos > s.end or (s.step and s.env <= 0): s.dead = True
 
 
 class Engine:

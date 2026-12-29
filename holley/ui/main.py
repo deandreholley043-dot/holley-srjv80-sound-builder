@@ -268,7 +268,7 @@ class Main(QMainWindow):
                 if style not in ONESHOT and e - s < 4: style = "oneshot"
             g = 1.0
             if match: g = min(8, .1 / max(1e-4, float(np.sqrt(np.mean(np.square(y))))))
-            return Sound.make(y, rate, r.root + r.cents / 100, style, s, e, track=r.pitched, gain=g, hold=drum)
+            return Sound.make(y, rate, r.root + r.cents / 100, style, s, e, track=r.pitched, gain=g, hold=drum, decay=p.tail_decay(a, r) if tgt in ("processed", "final") and r.tail else 0.0)
 
         lay = self.lay.audio if self.stack.currentWidget() is self.lay else None
         def work(_):
@@ -637,6 +637,8 @@ class WavePage(QWidget):
         if k not in ONESHOT and e - s < 4: self.m.say("This sound is too short to loop", WARN); self.reload(True); return
         x = {}
         if k == "crossfade" and not r.crossfade_ms: x["crossfade_ms"] = 25.0
+        if k == "piano": x["crossfade_ms"] = max(180.0, r.crossfade_ms)
+        elif r.loop_style == "piano": x["crossfade_ms"] = 25.0 if k == "crossfade" else 0.0
         if k == "single_cycle" and a.analysis["pitch"]["f0"] and r.pitched: e = min(rendered_frames(r, a.frames, a.rate), s + max(4, round(out_rate(r, a.rate) / a.analysis["pitch"]["f0"])))
         self.m.edit(a, "none" if k in ONESHOT else "manual", loop_style=k, loop_start=s, loop_end=e, **x)
     def _lock(self, v): self.m.edit(self.m.cur, "locked" if v else "manual")
@@ -672,8 +674,8 @@ class MapPage(QWidget):
     def __init__(self, m):
         super().__init__(); self.m = m; self.quiet = False; V = QVBoxLayout(self); V.setContentsMargins(0, 0, 0, 0); V.setSpacing(8)
         self.c = QComboBox(); self.c.setMinimumWidth(200); self.c.activated.connect(self._pick); self.name = QLineEdit(); self.name.setPlaceholderText("Instrument name"); self.name.setAccessibleName("Instrument name"); self.name.editingFinished.connect(self._rename)
-        self.b_new = button("New from selected sounds", lambda: self.new(False), True, "Uses the sounds selected in the library, split by root note"); self.b_drum = button("New drum kit", lambda: self.new(True), tip="Uses the sounds selected in the library, one per key"); self.b_del = button("Delete", self.delete); self.b_exp = button("Export SFZ…", self.export)
-        h = row(self.c, self.name, self.b_new, self.b_drum, self.b_del, self.b_exp, stretch=False); h.setStretch(1, 1); V.addLayout(h); self.v = MapView(); self.v.picked.connect(lambda i: self.t.selectRow(i)); V.addWidget(self.v, 2)
+        self.b_new = button("New from selected", lambda: self.new(False), True, "Uses the sounds selected in the library, split by root note"); self.b_drum = button("New drum kit", lambda: self.new(True), tip="Uses the sounds selected in the library, one per key"); self.b_pno = button("New piano", self.piano, tip="Finds pitch and loops, maps the keys, and makes a patch with velocity layers"); self.b_del = button("Delete", self.delete); self.b_exp = button("Export SFZ…", self.export)
+        h = row(self.c, self.name, self.b_new, self.b_pno, self.b_drum, self.b_del, self.b_exp, stretch=False); h.setStretch(1, 1); V.addLayout(h); self.v = MapView(); self.v.picked.connect(lambda i: self.t.selectRow(i)); V.addWidget(self.v, 2)
         self.msg = label("", None, True); V.addWidget(self.msg); self.t = table(["Sound", "Low key", "High key", "Low velocity", "High velocity", "Root", "Loop"], 0); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.itemSelectionChanged.connect(self._sel); V.addWidget(self.t, 3)
         self.lo, self.hi = NoteSpin(), NoteSpin(); self.lv, self.hv = QSpinBox(minimum=1, maximum=127), QSpinBox(minimum=1, maximum=127); self.b_z = button("Remove zone", self.rem); w = []
         for q, k, t in ((self.lo, "lo", "Low key"), (self.hi, "hi", "High key"), (self.lv, "lovel", "Low velocity"), (self.hv, "hivel", "High velocity")): q.setKeyboardTracking(False); q.setMinimumWidth(66); q.setAccessibleName(t); q.valueChanged.connect(lambda v, k=k: self._set(k, v)); w += [label(t, "muted"), q]
@@ -681,7 +683,7 @@ class MapPage(QWidget):
 
     def enable(self, b):
         n = bool(self.m.lib.ids()); i = self.m.ins
-        self.b_new.setEnabled(b and n); self.b_drum.setEnabled(b and n); self.b_del.setEnabled(b and bool(i)); self.b_exp.setEnabled(b and bool(i and i.zones)); self.b_add.setEnabled(b and n and bool(i))
+        self.b_new.setEnabled(b and n); self.b_drum.setEnabled(b and n); self.b_pno.setEnabled(b and n); self.b_del.setEnabled(b and bool(i)); self.b_exp.setEnabled(b and bool(i and i.zones)); self.b_add.setEnabled(b and n and bool(i))
     def refill(self):
         P, I = self.m.p, self.m.ins; sel = max(0, self.t.currentRow()); self.quiet = True; self.c.clear(); [self.c.addItem(i.name, i.id) for i in P.instruments.values()]; self.c.setCurrentIndex(self.c.findData(I.id) if I else -1); self.name.setText(I.name if I else ""); self.name.setEnabled(bool(I)); self.c.setEnabled(bool(I)); Z = I.zones if I else []; self.t.setRowCount(len(Z)); rows = []
         for i, z in enumerate(Z):
@@ -690,7 +692,7 @@ class MapPage(QWidget):
         sel = min(sel, len(Z) - 1); self.v.set(rows, sel); self.quiet = False
         if sel >= 0: self.t.selectRow(sel)
         self._fields(); pr = P.map_problems(I) if I else []
-        if not I: self.msg.setText("Select sounds in the Sample library, then choose New from selected sounds."); self.msg.setStyleSheet(f"color:{MUTED}")
+        if not I: self.msg.setText("Select sounds in the Sample library, then choose New from selected or New piano."); self.msg.setStyleSheet(f"color:{MUTED}")
         else: self.msg.setText("Check the map: " + ". ".join(pr[:4]) if pr else "Every mapped key plays one sound." if Z else "This instrument has no zones yet."); self.msg.setStyleSheet(f"color:{WARN if pr else MINT}")
     def _z(self): i = self.t.currentRow(); return self.m.ins.zones[i] if self.m.ins and 0 <= i < len(self.m.ins.zones) else None
     def _fields(self):
@@ -719,6 +721,18 @@ class MapPage(QWidget):
         self.m.checkpoint(); n, k = "Drum kit" if drum else "Instrument", 1
         while f"{n} {k}" in {i.name for i in P.instruments.values()}: k += 1
         I = Instrument(uuid.uuid4().hex[:12], f"{n} {k}", P.auto_map(ids, drum), drum); P.instruments[I.id] = I; self.m.ins = I; self.m.targets.button(3).setChecked(True); self.m.changed(); self.m.say(f"Mapped {len(ids)} sounds" + (f"; left out {len(un)} unpitched" if un and not drum else ""))
+    def piano(self):
+        from ..piano import setup
+        ids, P, k = self.m.lib.ids(), self.m.p, 1
+        while f"Piano {k}" in {i.name for i in P.instruments.values()}: k += 1
+        def done(r):
+            self.m.checkpoint()
+            for a in r["assets"]: P.assets[a.id] = a
+            P.instruments[r["instrument"].id] = r["instrument"]; self.m.ins = r["instrument"]; room = len(P.patches) < 128
+            if room: P.patches[r["patch"].id] = r["patch"]; self.m.pat.cur = r["patch"]
+            self.last = r; self.m.targets.button(3).setChecked(True); self.m.cur = P.assets.get(self.m.cur.id) if self.m.cur else None; self.m.changed(); self.m.wave.reload(True); n = len(r["assets"]); t = f"Piano ready: {n} sound{'s' * (n != 1)}, " + (f"{r['real_layers']} recorded velocity layers" if r["real_layers"] > 1 else "3 velocity tones from one strength") + (f", {len(r['oneshot'])} without a loop" if r["oneshot"] else "") + ("" if room else ", no patch because the project has 128")
+            more = ([f"used {r['notes']} of {r['found']} notes, the most one card wave holds"] if r["found"] > r["notes"] else []) + ([f"left out {', '.join(r['skipped'][:3])}"] if r["skipped"] else []) + ([f"root taken from the name: {', '.join(r['fixed'][:3])}"] if r["fixed"] else []) + (["only 4 layers fit in a patch"] if r["real_layers"] > 4 else []); self.m.say(t + ("; " + "; ".join(more) if more else ""), WARN if r["skipped"] or r["real_layers"] > 4 else MINT)
+        self.m.run(lambda j: setup(P, ids, f"Piano {k}", 3, j.progress), done, "Setting up the piano", fail=lambda e: self.m.say("Cancelled", WARN) if isinstance(e, InterruptedError) else self.m.error("The piano could not be set up", e), exclusive=True)
     def add(self):
         I = self.m.ins; ids = self.m.lib.ids(); self.m.checkpoint(); used = {k for z in I.zones for k in range(z.lo, z.hi + 1)}
         for i in ids:

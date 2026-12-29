@@ -68,5 +68,6 @@ def write_sfz(path, name, regions):
             L.append(f"loop_mode={'loop_sustain' if r['style'] == 'sustain_release' else 'loop_continuous'} "
                      f"loop_start={r['loop'][0]} loop_end={r['loop'][1] - 1}")
         else: L.append("loop_mode=" + ("one_shot" if r.get("drum") else "no_loop"))
+        if r.get("decay") and r["loop"]: L.append(f"ampeg_hold={r['hold']:.3f} ampeg_decay={90 / r['decay']:.2f} ampeg_sustain=0 ampeg_release=0.3")
         L.append("")
     tmp = str(path) + ".part"; Path(tmp).write_text("\n".join(L), "utf-8"); os.replace(tmp, path)

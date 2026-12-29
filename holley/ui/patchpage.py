@@ -11,7 +11,7 @@ from ..card import CardError
 from ..card.build import velocity_layers, options, card_name
 from ..package import export_package, finished_patches, plan_use, write_bank, write_single
 from ..patch import efx, syx
-from ..patch.model import BUILT_IN, OFFICIAL, Patch, from_instrument, resolve
+from ..patch.model import BUILT_IN, OFFICIAL, Patch, from_instrument, make_layers, resolve
 from ..patch.params import COMMON, TONE, C, T, get, put, blank_tone, problems
 from ..patch.profiles import BUILT, PROFILES
 from ..project import safe_name
@@ -270,7 +270,7 @@ class PatchPage(QWidget):
     def _tone_menu(self, b, m, t):
         m.clear(); m.addAction("Copy tone", lambda: self.copy(t)); a = m.addAction("Paste tone", lambda: self.paste(t)); a.setEnabled(self.clip is not None); m.addSeparator(); s = m.addMenu("Copy a section to the other tones")
         for k in SECTIONS: s.addAction(k, lambda k=k: self.copy_section(t, k))
-        m.addAction("Copy everything to the other tones", lambda: self.copy_section(t, None)); m.addSeparator(); m.addAction("Initialize tone", lambda: self.init(t)); m.popup(b.mapToGlobal(b.rect().bottomLeft()))
+        m.addAction("Copy everything to the other tones", lambda: self.copy_section(t, None)); m.addSeparator(); v = m.addMenu("Make velocity layers from this tone"); [v.addAction(f"{n} layers", lambda n=n: self.layers(t, n)) for n in (2, 3, 4)]; m.addAction("Initialize tone", lambda: self.init(t)); m.popup(b.mapToGlobal(b.rect().bottomLeft()))
     def copy(self, t): self.clip = (list(self.cur.tones[t]), copy.copy(self.cur.links[t])); self.m.say(f"Copied tone {t + 1}")
     def _put(self, q, t, d, l): q.tones[t] = list(d); q.links[t] = copy.copy(l)
     def paste(self, t): c = self.clip; self._change(lambda q: self._put(q, t, *c)); self.m.say(f"Pasted into tone {t + 1}")
@@ -282,6 +282,7 @@ class PatchPage(QWidget):
                 keys = [k for part in SECTIONS[s] for k in part if k != "_wave"] + (["group", "group_id", "wave"] if s == "Wave" else []); q.tone(x, **{k: q.t(t, k) for k in keys})
                 if s == "Wave": q.links[x] = copy.copy(q.links[t])
         self._change(f); self.m.say(f"Copied {s or 'everything'} from tone {t + 1} to the other tones")
+    def layers(self, t, n): self._change(lambda q: make_layers(q, t, n)); self.m.say(f"Tones 1-{n} now switch by velocity: darker and quieter when played softly. Undo brings the old tones back.")
     def init(self, t): self._change(lambda q: self._put(q, t, blank_tone(), None)); self.m.say(f"Tone {t + 1} is back to its starting settings")
     def browse(self, t):
         if self.dlg: self.dlg.close()

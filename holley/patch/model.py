@@ -62,7 +62,27 @@ def from_instrument(p, ins, number):
     q = Patch.new(ins.card_name or ins.name); com, ton = TEMPLATES[kind_of(p, ins)]; q.set(**com)
     L = velocity_layers(ins.zones)
     for i, (lo, hi, _) in enumerate(L[:4]): q.tone(i, on=1, group=2, group_id=number, vel_lo=lo, vel_hi=hi, **ton); q.links[i] = [ins.id, i]
+    if any(p.assets[z.asset].recipe.tail for z in ins.zones if z.asset in p.assets): fade_out(q)
     return q, len(L)
+
+
+def fade_out(q):
+    """A piano loop holds its level, so the level envelope has to bring it down. Times are starting points: Roland does
+    not publish them in seconds."""
+    for i in range(4):
+        if q.tones[i][0]: q.tone(i, aenv_t1=0, aenv_l1=127, aenv_t2=60, aenv_l2=115, aenv_t3=100, aenv_l3=0, aenv_t4=30)
+
+
+SPLITS = {2: (1, 80), 3: (1, 51, 96), 4: (1, 41, 76, 106)}
+
+
+def make_layers(q, t, n):
+    """Spread tone t over n tones by velocity: the same wave, darker and quieter when played softly."""
+    lo = SPLITS[n]; src, link = list(q.tones[t]), q.links[t]; top = get(src, T["cutoff"]); lev = get(src, T["tone_level"])
+    for i in range(4):
+        if i >= n: q.tone(i, on=0); continue
+        k = (n - 1 - i) / (n - 1); q.tones[i] = list(src); q.links[i] = list(link) if link else None
+        q.tone(i, on=1, vel_lo=lo[i], vel_hi=lo[i + 1] - 1 if i + 1 < n else 127, filter=1, cutoff=max(30, round(max(top, 100) - 45 * k)), cutoff_kf=8, tone_level=max(1, round(lev - 18 * k)))
 
 
 def resolve(patch: Patch, use, number):

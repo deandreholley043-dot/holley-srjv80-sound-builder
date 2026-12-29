@@ -123,7 +123,8 @@ def pitch(x, rate, fmin=20.0, fmax=5000.0, a4=440.0) -> dict:
         none["confidence"] = float(np.median(conf)); return none
     f0 = float(np.median(f[good]))
     dev = 1200 * np.log2(f[good] / f0); stab = float(np.median(np.abs(dev)))
-    near = np.mean((np.abs(1200 * np.log2(f / f0)) < 120) & good)
+    w = np.sqrt((fr ** 2).mean(axis=1)) + 1e-12                  # a quiet, noisy tail says little about the note
+    near = float((w * ((np.abs(1200 * np.log2(f / f0)) < 120) & good)).sum() / w.sum())
     confidence = float(np.median(conf[good]) * near)
     mid = hz_to_midi(f0, a4); root = int(np.clip(round(mid), 0, 127))
     # energy sitting half-way between harmonics suggests the true note is an octave lower
@@ -132,7 +133,7 @@ def pitch(x, rate, fmin=20.0, fmax=5000.0, a4=440.0) -> dict:
         k = fr_ * len(seg) / rate; w = max(2, int(0.02 * k)); k = int(k)
         return sp[max(0, k - w):k + w + 1].sum() if k + w < len(sp) else 0.0
     h = sum(e(f0 * i) for i in range(1, 6)); s = sum(e(f0 * (i - .5)) for i in range(1, 6))
-    return dict(f0=f0, confidence=confidence, pitched=bool(confidence > 0.6 and stab < 60),
+    return dict(f0=f0, confidence=confidence, pitched=bool(confidence > 0.6 and stab < 60 or good.sum() >= 5 and stab < 8),
                 midi=root, cents=float((mid - root) * 100), stability_cents=stab,
                 octave_warning=bool(s > 0.05 * h))
 

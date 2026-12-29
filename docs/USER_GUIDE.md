@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.4.0. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.5.0. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -18,6 +18,33 @@ Holley SR-JV80 Sound Builder 0.4.0. **Nothing here has been tested on a real syn
   separate inside the synthesizer.
 
 You can use both: put a combined sound on the card, then use it in one tone of a patch.
+
+## Make a piano
+
+1. Import your piano notes. One is enough to start; a note every 3 to 5 keys sounds far better.
+2. Select them in **Sample library**, open **Multisample mapping**, and choose **New piano**.
+
+The app finds each pitch, loops each note, spreads the notes over the keyboard and makes a patch. One Undo reverses it all.
+
+| You give it | You get |
+| --- | --- |
+| One strength per note | Three velocity tones from the same wave, darker and quieter when played softly |
+| Several strengths per note | One velocity layer per strength, softest first. A patch holds four |
+
+Put the strength in the file name, such as `C4 soft` and `C4 hard`, or `pp`, `mf`, `ff`, or `v4`. Without a name to go by,
+the app orders them by loudness. One card wave holds 16 samples, so from a bigger set the app keeps 16 evenly spread notes.
+
+To make velocity layers in any other patch, use a tone's **⋯** button, then **Make velocity layers from this tone**.
+
+**How the piano loop works.** A piano note never holds still, so repeating a piece of it pumps or changes tone. The app
+keeps the real strike and early decay, then blends into a steady tone made from that note's own overtones. The fade-out
+comes from an envelope: the app's while you audition, the patch's on the synth. The patch's fade times are starting points,
+so adjust **Level (TVA)** times 2 and 3 by ear with **Live edit**.
+
+- An exported WAV, and the **Card** button on the keyboard, hold the loop without fading.
+- The highest notes die away too fast to need a loop, so they play once.
+- The held tone is steadier than a real piano's. A later loop start sounds more natural and uses more card space;
+  **Find loops** in the analyzer offers up to three choices.
 
 ## Four-tone patch editor
 

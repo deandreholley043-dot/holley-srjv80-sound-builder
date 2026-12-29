@@ -1,6 +1,6 @@
-# Test report, version 0.4.0 (2026-12-29)
+# Test report, version 0.5.0 (2026-12-29)
 
-184 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
+201 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
 
 | Requirement | Result | How |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | One-off comparison, not part of the 184 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 201 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |
@@ -20,6 +20,21 @@
 | macOS DMG | NOT BUILT | Needs the GitHub repository |
 | Patches heard on hardware | NOT TESTED | |
 | Card in a real synthesizer | NOT TESTED | |
+
+## Piano loops on real recordings
+
+60 notes of a grand piano, A0 to C8, at two strengths (Salamander Grand Piano V3 by Alexander Holm, CC BY 3.0; used for
+testing only, not included in the app).
+
+| Measure | Earlier loop finder | Piano loop |
+| --- | --- | --- |
+| Notes with a loop that passes the checks | 18 | 52 |
+| Level swing while held for 10 seconds, A0 to F#5, typical | 3.3 dB | 0.3 dB |
+| Same, worst note | 13.4 dB | 1.6 dB |
+| Overtone levels against the recording at the blend, typical | not measured | 0.1 dB |
+
+The swings compare each finder's first choice on the notes where the piano loop passes. The remaining 8 notes, all D#7 or
+higher or C7 played softly, play once without a loop. These are measurements; nobody has judged the sound by ear yet.
 
 ## First hardware test, in a safe order
 

@@ -1,6 +1,6 @@
 # Status against the handoff specification
 
-Version 0.4.0: stages 1 and 3, with the four-tone patch editor. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
+Version 0.5.0: stages 1 and 3, with the four-tone patch editor. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
 
 ## Functional requirements
 
@@ -8,7 +8,7 @@ Version 0.4.0: stages 1 and 3, with the four-tone patch editor. Stage order is n
 | --- | --- | --- |
 | FR-01 Import | Done, tested | RIFF WAV and SFZ. SF2 and RF64 are not supported. |
 | FR-02 Pitch | Done, tested | YIN with long-lag refinement. Low-octave ambiguity is flagged, not auto-corrected. |
-| FR-03 Loops | Done, tested | Checked on the rendered audio and again on the encoded card data. |
+| FR-03 Loops | Done, tested | Checked on the rendered audio and again on the encoded card data. Piano loops tested on 60 real recordings. |
 | FR-04 Mapping | Done, tested | Gaps and overlaps are reported. |
 | FR-05 Dual layer | Basic, tested | Level, pitch, delay, fades, polarity, mix or crossfade, printed to a new WAV. EQ and effects per side: stage 2. |
 | FR-06 Audition | Mostly done | Decoded card preview works. A/B and morph arrive with stage 2. No scrubbing. |
@@ -29,7 +29,7 @@ Version 0.4.0: stages 1 and 3, with the four-tone patch editor. Stage order is n
 
 | Gate | Status |
 | --- | --- |
-| G1 Ingest and analysis | Synthetic tests pass: 342 tones, C1-C7, at 32, 44.1 and 96 kHz. No recorded instruments tested. |
+| G1 Ingest and analysis | Synthetic tests pass: 342 tones, C1-C7, at 32, 44.1 and 96 kHz. Also one recorded grand piano, 60 notes: root right for 57 of 60; one-step setup corrects the other three from their names. |
 | G2 Render and DSP | Resampler stopband better than 90 dB (tested). Effects not built. |
 | G3 Storage and ROM | Software tests pass, including limits, damage and swapped keys. Encoder signal-to-noise on a 107-sound synthetic test: worst 44 dB, median 52 dB. The 45 dB goal is missed by some bright or noisy sounds. |
 | G4 Hardware | NOT TESTED on any synthesizer. |
@@ -64,5 +64,5 @@ macOS is planned as one DMG per CPU type, ad-hoc signed and not notarized. The W
   the build machine; slower PCs may need a larger buffer.
 - Sounds played far above their root can alias in the preview. Exports are not affected.
 - Sound-type detection is rule-based. Steady tones may be labelled "Lead / brass" instead of "Organ".
-- Smart Loop often marks decaying sounds (piano, plucked bass) "Needs review", because their level falls within any loop.
+- Piano loops hold their level; the patch envelope makes them fade. Its times are untested starting points.
 - MIDI was tested with simulated messages only, not a physical keyboard or synthesizer.

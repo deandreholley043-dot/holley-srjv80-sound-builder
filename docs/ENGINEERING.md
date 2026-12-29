@@ -1,4 +1,4 @@
-# Engineering specification, version 0.4.0
+# Engineering specification, version 0.5.0
 
 ## Modules
 
@@ -44,6 +44,17 @@ The reader accepts both forms, because some synths are reported to send unsplit 
 Each side is rendered with its own edits and loop, resampled to 32 kHz, pitch-shifted by resampling, faded, delayed and
 scaled. The sides are then mixed, or crossfaded with an equal-power curve. The result is a 24-bit mono WAV saved as a new
 original, with its settings stored in the project. Limit: 60 seconds here, 31.7 seconds for one sound on a card.
+
+## Piano loops
+
+`holley/pianoloop.py`: overtones are measured around the blend with a windowed Fourier transform (up to 120, down to -70 dB).
+The loop length is the one that moves them least, weighted by strength, when each is set to a whole number of cycles per loop.
+Phases are taken at the middle of the blend, so the recording and the steady tone line up there. The blend ends before the
+loop starts, so the loop is exactly periodic. It is rebuilt at 32 kHz for the card, not resampled. Up to three starts are
+offered, each moved slightly to avoid a moment when the strings cancel.
+
+`holley/piano.py`: setup, strength order, and root correction. A file name overrides a detected root only when at least three
+notes agree with their names and the detected note is missing or off by whole octaves.
 
 ## Project file
 

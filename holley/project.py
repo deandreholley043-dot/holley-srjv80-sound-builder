@@ -10,7 +10,8 @@ from .wavio import read_wav
 from .recipe import Recipe, render, publish_audio, out_rate, rendered_frames
 from .loopstyles import STYLES
 from .analysis import analyze, levels
-from . import sfz, smartloop
+from . import sfz, smartloop, pianoloop
+from .piano import strike_order
 from .patch.model import Patch
 from .patch.params import problems as patch_problems
 from .patch.profiles import PROFILES
@@ -231,8 +232,18 @@ class Project:
     def find_loops(self, a: Asset, recipe: Recipe | None = None, kind=None, crossfade_ms=25.0):
         r = Recipe.from_dict((recipe or a.recipe).to_dict()); r.crossfade_ms = 0
         y = self.processed(a, r); f0 = a.analysis["pitch"]["f0"] if a.analysis["pitch"]["pitched"] else None
-        return smartloop.find(y, out_rate(r, a.rate), kind or a.sound_kind, f0, crossfade_ms=crossfade_ms,
-                              curve=r.crossfade_curve)
+        rate, k = out_rate(r, a.rate), kind or a.sound_kind
+        old = smartloop.find(y, rate, k, f0, crossfade_ms=crossfade_ms, curve=r.crossfade_curve)
+        if k not in ("piano", "bass") or not r.pitched: return old
+        new = pianoloop.find(y, rate, r.f0, smartloop.POLICY["piano"])
+        if k == "bass" and new and new[0].metrics["decay_db_s"] < 2: return old          # a held bass has a steady part to repeat
+        good = [l for l in new if l.passed]; return (good + [l for l in old if l.passed] + [l for l in new if not l.passed] + [l for l in old if not l.passed])[:3]
+
+    def tail_decay(self, a: Asset, recipe: Recipe | None = None):
+        """dB per second to fade by once a piano loop is reached; 0 for every other sound."""
+        r = recipe or a.recipe
+        if not r.tail: return 0.0
+        d = Recipe.from_dict(r.to_dict()); d.crossfade_ms = 0; rate = out_rate(r, a.rate); return pianoloop.decay(self.processed(a, d), rate, r.loop_start)
 
     def check_loop(self, a: Asset, recipe: Recipe | None = None):
         r = recipe or a.recipe
@@ -265,7 +276,7 @@ class Project:
         for i, r in enumerate(roots):
             lo = 0 if i == 0 else (roots[i - 1] + r) // 2 + 1
             hi = 127 if i == len(roots) - 1 else (r + roots[i + 1]) // 2
-            grp = [a for a in A if a.recipe.root == r]; step = 127 / len(grp)
+            grp = strike_order([a for a in A if a.recipe.root == r]); step = 127 / len(grp)
             for j, a in enumerate(grp): z.append(Zone(a.id, lo, hi, int(round(j * step)) + 1, int(round((j + 1) * step))))
         return z
 
@@ -334,6 +345,7 @@ class Project:
             regs.append(dict(file=f["file"], lo=z.lo, hi=z.hi, lovel=z.lovel, hivel=z.hivel,
                              root=z.lo if ins.drum and not a.recipe.pitched else a.recipe.root,
                              cents=a.recipe.cents if a.recipe.pitched else 0, loop=f["loop"],
-                             style=a.recipe.loop_style, drum=ins.drum))
+                             style=a.recipe.loop_style, drum=ins.drum,
+                             decay=self.tail_decay(a), hold=a.recipe.loop_start / out_rate(a.recipe, a.rate)))
         sfz.write_sfz(out / f"{safe_name(ins.name)}.sfz", ins.name, regs); self._manifest(out, ins.name, rows)
         return out
