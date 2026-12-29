@@ -238,7 +238,7 @@ class Main(QMainWindow):
         elif w in (self.lib, self.wave) and self.targets.checkedId() in (3, 4): self.targets.button(1).setChecked(True); self.audition()
         if w is self.rom: self.rom.shown()
         if w is self.lay: self.lay.shown()
-        elif getattr(self, "_was", None) is self.lay: self.audition()
+        elif w is self.pat or getattr(self, "_was", None) in (self.lay, self.pat): self.audition()
         if w is self.sett: self.sett.fill()
         self._was = w
 
@@ -251,7 +251,10 @@ class Main(QMainWindow):
         rev = self._aud = getattr(self, "_aud", 0) + 1; cur = replace(a.recipe) if a else None
         rec = {k: replace(v.recipe) for k, v in p.assets.items()}
         self.piano.root = a.recipe.root if a and a.recipe.pitched and tgt not in ("instrument", "card") else None
-        self.piano.zones = {k for z in ins.zones for k in range(z.lo, z.hi + 1)} if tgt == "instrument" and ins else None; self.piano.update()
+        page = self.stack.currentWidget(); own = page is self.lay or page is self.pat; pz = self.pat.audio_zones() if page is self.pat else []
+        for b in self.targets.buttons(): b.setEnabled(not own and (b.key != "card" or self.rom.ready()))
+        if own: self.piano.root = None
+        self.piano.zones = {k for z in pz for k in range(z[0], z[1] + 1)} if pz else None if own else {k for z in ins.zones for k in range(z.lo, z.hi + 1)} if tgt == "instrument" and ins else None; self.piano.update()
 
         def make(a, r, tgt, drum=False):
             rate = a.rate; style, s, e = "oneshot", 0, 0
@@ -269,7 +272,8 @@ class Main(QMainWindow):
 
         lay = self.lay.audio if self.stack.currentWidget() is self.lay else None
         def work(_):
-            if self.stack.currentWidget() is self.lay: return [(0, 127, 1, 127, Sound.make(lay[0], lay[1], lay[2]))] if lay else []
+            if page is self.pat: c = {(i, d): make(p.assets[i], rec[i], "processed", d) for i, d in {z[4:] for z in pz}}; return [(*z[:4], c[z[4:]]) for z in pz]
+            if page is self.lay: return [(0, 127, 1, 127, Sound.make(lay[0], lay[1], lay[2]))] if lay else []
             if tgt == "card": return self.rom.zones()
             if tgt == "instrument":
                 if not ins: return []

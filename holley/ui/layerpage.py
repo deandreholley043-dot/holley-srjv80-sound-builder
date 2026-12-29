@@ -12,7 +12,7 @@ from .widgets import WaveView
 class LayerPage(QWidget):
     def __init__(self, m):
         from .main import button, card, label, row
-        super().__init__(); self.m = m; self.quiet = False; self.w = {}; self.what = "mix"; self.n = 0; self.audio = None; V = QVBoxLayout(self); V.setContentsMargins(0, 0, 0, 0); V.setSpacing(10)
+        super().__init__(); self.m = m; self.quiet = False; self.w = {}; self.what = "mix"; self.n = 0; self.audio = None; O = QVBoxLayout(self); O.setContentsMargins(0, 0, 0, 0); s = QScrollArea(); s.setWidgetResizable(True); O.addWidget(s); f = QWidget(); f.setObjectName("page"); s.setWidget(f); V = QVBoxLayout(f); V.setContentsMargins(0, 0, 0, 0); V.setSpacing(10)
         V.addWidget(label("Both sounds are printed into one new WAV, which can go on a card. This is not the same as a patch's four tones, which the synth keeps separate.", "muted", True)); H = QHBoxLayout(); H.setSpacing(12); V.addLayout(H)
         def spin(lo, hi, suf, st=1.0, d=1, v=0.0): s = QDoubleSpinBox(minimum=lo, maximum=hi, decimals=d, singleStep=st, suffix=suf, value=v, keyboardTracking=False); s.valueChanged.connect(self._changed); return s
         for k in "ab":
@@ -23,7 +23,7 @@ class LayerPage(QWidget):
         a = QWidget(); a.setLayout(row(label("Balance", "muted"), self.bal, self.l_bal)); b = QWidget(); b.setLayout(row(label("Starts at", "muted"), self.xs, label("Takes", "muted"), self.xl)); self.r_mix, self.r_xf = a, b; [x.layout().setContentsMargins(0, 0, 0, 0) for x in (a, b)]; V.addWidget(card(row(self.mode, a, b, label("Length", "muted"), self.sec, self.norm)))
         self.g = QButtonGroup(self); q = []
         for i, (t, k) in enumerate((("Hear Wave A", "a"), ("Hear Wave B", "b"), ("Hear the result", "mix"))): x = QPushButton(t); x.setCheckable(True); x.key = k; self.g.addButton(x, i); q.append(x)
-        self.g.button(2).setChecked(True); self.g.idClicked.connect(lambda i: self._what(self.g.button(i).key)); self.v = WaveView(); self.v.message = "Choose two sounds"; V.addWidget(self.v, 1); self.name = QLineEdit(); self.name.setPlaceholderText("Name for the new sound"); self.name.setAccessibleName("Name for the new sound"); self.name.setFixedWidth(230); self.b_make = button("Create sound", self.make, True, "Adds a new WAV to the library. Wave A and Wave B are not changed."); self.l = label("", "muted", True); V.addLayout(row(*q, QWidget(), self.name, self.b_make, stretch=False)); V.itemAt(V.count() - 1).layout().setStretch(3, 1); V.addWidget(self.l); self.t = QTimer(self, singleShot=True, interval=180, timeout=self.render); self._labels()
+        self.g.button(2).setChecked(True); self.g.idClicked.connect(lambda i: self._what(self.g.button(i).key)); self.v = WaveView(); self.v.setMinimumHeight(130); self.v.message = "Choose two sounds"; V.addWidget(self.v, 1); self.name = QLineEdit(); self.name.setPlaceholderText("Name for the new sound"); self.name.setAccessibleName("Name for the new sound"); self.name.setFixedWidth(230); self.b_make = button("Create sound", self.make, True, "Adds a new WAV to the library. Wave A and Wave B are not changed."); self.l = label("", "muted", True); V.addLayout(row(*q, QWidget(), self.name, self.b_make, stretch=False)); V.itemAt(V.count() - 1).layout().setStretch(3, 1); V.addWidget(self.l); self.t = QTimer(self, singleShot=True, interval=180, timeout=self.render); self._labels()
 
     def enable(self, b): self.b_make.setEnabled(b and self.audio is not None)
     def layer(self):

@@ -1,6 +1,6 @@
 # Status against the handoff specification
 
-Version 0.3.0: stages 1 and 3, with XP-30 patches. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
+Version 0.4.0: stages 1 and 3, with the four-tone patch editor. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
 
 ## Functional requirements
 
@@ -10,18 +10,20 @@ Version 0.3.0: stages 1 and 3, with XP-30 patches. Stage order is now 1, 3, hard
 | FR-02 Pitch | Done, tested | YIN with long-lag refinement. Low-octave ambiguity is flagged, not auto-corrected. |
 | FR-03 Loops | Done, tested | Checked on the rendered audio and again on the encoded card data. |
 | FR-04 Mapping | Done, tested | Gaps and overlaps are reported. |
-| FR-05 Dual layer | Stage 2 | |
+| FR-05 Dual layer | Basic, tested | Level, pitch, delay, fades, polarity, mix or crossfade, printed to a new WAV. EQ and effects per side: stage 2. |
 | FR-06 Audition | Mostly done | Decoded card preview works. A/B and morph arrive with stage 2. No scrubbing. |
 | FR-07 Drums | Basic | One sound per key, one-shot. No per-pad tuning or mute groups. |
 | FR-08 Storage | Done, tested | Relink exists in code but has no button yet. BIN files can be opened and played. |
 | EQ, 27 effects, 8/12-bit, Curtis filters | Stage 2 | |
 | WAV-only chorus, reverb and delay | Stage 2 | Card builds already strip these settings, with a test. |
 | Morphing (two loop styles depend on it) | Stage 2 | |
-| Patch editor and native effects, XP-30 | Done, tested in software | All 74 common and 516 tone bytes, 40 effects. No sound preview of filters or effects. Other models: not built. |
+| Four-tone patch editor and native effects | Done, tested in software | XP-30, JV-2080, JV-1010, XP-50/60/80, JV-1080. No sound preview of filters or effects. Category shows as a number. |
+| Patch editor for JV-80 family, JD-990, XV series, Fantom FA-76 | Not built | Different patch formats. The app identifies them as such and switches editing off. |
+| MIDI link | Done, tested on a simulated XP-30 only | |
 | Native patches on the card | Optional, experimental | Off by default. |
 | Full export package | Done, tested | BIN, SYX, dry WAV, SFZ, CSV, JSON, TXT; reopened and checked before it appears. |
 | ROM build and BIN | Done, tested in software | See `CARD_FORMAT.md`. |
-| SYX | Done, tested | Single patches and banks up to 128. Files only: the app has no MIDI output. |
+| SYX | Done, tested | Single patches and banks up to 128. Import, export and MIDI. |
 
 ## Release gates
 
@@ -32,7 +34,7 @@ Version 0.3.0: stages 1 and 3, with XP-30 patches. Stage order is now 1, 3, hard
 | G3 Storage and ROM | Software tests pass, including limits, damage and swapped keys. Encoder signal-to-noise on a 107-sound synthetic test: worst 44 dB, median 52 dB. The 45 dB goal is missed by some bright or noisy sounds. |
 | G4 Hardware | NOT TESTED on any synthesizer. |
 | G5 Cross-platform | Linux: built and self-tested on Ubuntu 24.04; Mint NOT TESTED. Windows and macOS: NOT BUILT until the GitHub workflow runs. GitHub tests on Windows Server 2025, not Windows 11. |
-| G6 Safe release | No hardware writes exist in this version. |
+| G6 Safe release | One hardware write exists: USER patches, after a confirmation and a checked backup. No flash commands exist. |
 
 macOS is planned as one DMG per CPU type, ad-hoc signed and not notarized. The Windows EXE is unsigned.
 
@@ -63,4 +65,4 @@ macOS is planned as one DMG per CPU type, ad-hoc signed and not notarized. The W
 - Sounds played far above their root can alias in the preview. Exports are not affected.
 - Sound-type detection is rule-based. Steady tones may be labelled "Lead / brass" instead of "Organ".
 - Smart Loop often marks decaying sounds (piano, plucked bass) "Needs review", because their level falls within any loop.
-- MIDI input was tested with simulated messages only, not a physical keyboard.
+- MIDI was tested with simulated messages only, not a physical keyboard or synthesizer.

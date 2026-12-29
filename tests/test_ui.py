@@ -183,7 +183,13 @@ def test_synth_identify_fetch_live_and_protected_write(pat, synth, tmp_path):
 
 
 def test_keys_play_the_synth(pat, synth):
-    w, ui, s = pat, pat.m, synth; w.c_keys.click(); s.notes.clear(); ui.play(60, "ui"); ui.note_off(60, "ui"); ui.engine.render(64); assert [m.hex() for m in s.notes] == ["903c64", "803c40"] and ui.engine.active == 0; s.notes.clear(); ui.b_keys.click(); assert any(m[1] == 123 for m in s.notes); ui.b_keys.click(); w.c_keys.click(); ui.wait(); ui.play(ui.ins.zones[0].lo, "ui"); ui.engine.render(64); assert ui.engine.active == 1
+    w, ui, s = pat, pat.m, synth; w.c_keys.click(); s.notes.clear(); ui.play(60, "ui"); ui.note_off(60, "ui"); ui.engine.render(64); assert [m.hex() for m in s.notes] == ["903c64", "803c40"] and ui.engine.active == 0; s.notes.clear(); ui.b_keys.click(); assert any(m[1] == 123 for m in s.notes); ui.b_keys.click(); w.c_keys.click(); ui.wait(); z = w.audio_zones(); ui.play(z[0][0], "ui"); ui.engine.render(64); assert ui.engine.active == 1
+
+
+def test_keyboard_plays_the_patch_waves(pat):
+    w, ui = pat, pat.m; ui.wait(); z = w.audio_zones(); assert z and {k[4] for k in z} == {k.asset for k in ui.p.instruments[w.cur.links[0][0]].zones} and not ui.targets.button(1).isEnabled()
+    n = z[0][0]; go = lambda: (ui.engine.panic(), ui.engine.render(4096), ui.engine.on(n), ui.engine.render(64), ui.engine.active)[-1]; assert go() == 1; w.head[0]["mute"].click(); ui.wait(); assert go() == 0 and w.audio_zones() == []; w.head[0]["mute"].click(); ui.wait(); assert go() == 1
+    w.browse(1); d = w.dlg; assert not d.isModal(); d.src.setCurrentIndex(0); d.tb.selectRow(1); d.hear(); ui.wait(); assert {k[4] for k in w.audio_zones()} == {k.asset for k in list(ui.p.instruments.values())[1].zones}; d.close(); ui.wait(); assert w.audio_zones() == z and w.dlg is None; ui.goto(ui.lib); ui.wait(); assert ui.targets.button(1).isEnabled()
 
 
 def test_combine_two_sounds(ui):

@@ -55,6 +55,7 @@ class CardPage(QWidget):
         if self.m.stack.currentWidget() is self: self.timer.start()
 
     def shown(self): self.timer.start()
+    def ready(self): return bool(self.card and self.card.waves)
     def reset(self): self.card = None; self.stale = False; self._waves(); self.m.targets.button(4).setEnabled(False)
 
     def _edited(self, it):

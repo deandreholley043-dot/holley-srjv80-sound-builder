@@ -92,7 +92,7 @@ def _combo(words, wide=5): w = QComboBox(); w.addItems([str(x) for x in words]);
 class PatchPage(QWidget):
     def __init__(self, m):
         from .main import button, card, label, row
-        super().__init__(); self.m = m; self.cur = None; self.w = {}; self.env = {}; self.quiet = False; self.open = {"Wave", "Filter (TVF)", "Level (TVA)"}; self.more = set(); self.sel = set(); self.mute = set(); self.solo = set(); self.clip = None; self.key = None; self._shown = None
+        super().__init__(); self.m = m; self.cur = None; self.w = {}; self.env = {}; self.quiet = False; self.open = {"Wave", "Filter (TVF)", "Level (TVA)"}; self.more = set(); self.sel = set(); self.mute = set(); self.solo = set(); self.clip = None; self.key = None; self._sig = None; self.hear = None; self.dlg = None
         V = QVBoxLayout(self); V.setContentsMargins(0, 0, 0, 0); V.setSpacing(8)
         # patches and files
         self.pick = _combo([], 16); self.pick.activated.connect(lambda i: self._choose(self.pick.itemData(i))); self.pick.setAccessibleName("Patch"); self.name = QLineEdit(); self.name.setMaxLength(12); self.name.setFixedWidth(128); self.name.setAccessibleName("Patch name"); self.name.editingFinished.connect(self._rename)
@@ -140,7 +140,7 @@ class PatchPage(QWidget):
         for w, v in ((self.b_gen, on and ed), (self.a_new, len(P.patches) < 128), (self.a_dup, h and len(P.patches) < 128), (self.a_del, h), (self.a_one, h and ed), (self.a_bank, bool(P.patches) and ed), (self.b_pkg, on), (self.b_file, True), (self.b_pat, True), (self.name, h), (self.pick, h), (self.c_link, h and ed), (self.model, True), (self.num, True), (self.slot, True), (self.dev, not self.prof.device), (self.c_live, self.m.out_ready() and h and ed), (self.c_keys, self.m.out_ready())): w.setEnabled(b and v)
         for a, v in zip(self.syn_acts, (io, io and ed, io and ed, io and ed, self.m.out_ready() and h and ed, io and h and ed)): a.setEnabled(b and v)
         self.stack.setEnabled(b and (ed or self.stack.currentIndex() == 3))
-        t = self.m.synth_text(); self.l_syn.setText(t if ed else self.prof.note); self.l_syn.setToolTip(self.l_syn.text()); self.l_syn.setStyleSheet(f"color:{MUTED if ed else WARN}")
+        t = self.m.synth_text(); self.l_syn.setText(t if ed else "Not supported: different patch format. See Card link."); self.l_syn.setToolTip(t if ed else self.prof.note); self.l_syn.setStyleSheet(f"color:{MUTED if ed else WARN}")
     def _setting(self, k, v):
         if self.quiet or self.m.p.settings[k] == v: return
         self.m.checkpoint(); self.m.p.settings[k] = v; self._link_setup(); self.m.changed(False)
@@ -154,8 +154,11 @@ class PatchPage(QWidget):
         if (self.cur.id if self.cur else None) != was: self.mute.clear(); self.solo.clear()
         self.quiet = True; self.pick.clear(); [self.pick.addItem(f"{i + 1:03d}  {q.name}", q.id) for i, q in enumerate(L)]; self.pick.setCurrentIndex(L.index(self.cur) if self.cur else -1); self.model.setCurrentIndex(self.model.findData(s["profile"])); self.num.setValue(s["card_number"]); self.dev.setValue(self.device); self.slot.clear(); [self.slot.addItem(f"EXP-{x}", x) for x in self.prof.slots]; self.slot.setCurrentIndex(max(0, self.slot.findData(s["card_slot"]))); n = s["card_number"]
         t, c = (f"{n} is {BUILT_IN[n]}. Choose another number.", ERR) if n in BUILT_IN else (f"{n} belongs to a Roland board. That is fine unless you own it.", WARN) if n in OFFICIAL else ("Confirm this number once on your synth. The package report explains how.", MUTED); self.l_num.setText(t); self.l_num.setStyleSheet(f"color:{c}"); self.l_prof.setText(f"{self.prof.name}. {self.prof.note}\nSource: {self.prof.source}."); self.quiet = False; self._link_setup() if (self.m.link.profile.key, self.m.link.device) != (s["profile"], self.device) else None
+        if self.dlg and (self.cur.id if self.cur else None) != was: self.dlg.close()
         self.form(); self.enable(self.m.busy is None); self._push()
-    def _choose(self, i): self.cur = self.m.p.patches.get(i); self.mute.clear(); self.solo.clear(); self.form(); self.enable(self.m.busy is None); self._push()
+    def _choose(self, i):
+        if self.dlg: self.dlg.close()
+        self.cur = self.m.p.patches.get(i); self.mute.clear(); self.solo.clear(); self.form(); self.enable(self.m.busy is None); self._push()
     def _view(self, i): self.form()
 
     # ---- forms
@@ -215,7 +218,7 @@ class PatchPage(QWidget):
     def wave_name(self, q, t):
         if q.links[t]:
             n = next((x for l, x in self._links() if l == q.links[t]), None); return f"Card: {n}" if n else "Missing from the card"
-        g, i, w = (q.t(t, k) for k in ("group", "group_id", "wave")); known = WAVES.get((g, i), (None,))[0] or (BUILT[i][0] if g == 2 and i in self.prof.built_in else f"{('Internal', 'PCM card', 'Board')[g]} {i}"); nm = self.m.wave_names.get(f"{g}:{i}", []); return f"{known} {w + 1:03d}" + (f"  {nm[w]}" if w < len(nm) else "")
+        g, i, w = (q.t(t, k) for k in ("group", "group_id", "wave")); known = WAVES.get((g, i), (None,))[0] or (BUILT[i][0] if g == 2 and i in self.prof.built_in else f"{('Internal', 'PCM card', 'Board')[g]} {i},"); nm = self.m.wave_names.get(f"{g}:{i}", []); return f"{known} {w + 1:03d}" + (f"  {nm[w]}" if w < len(nm) else "")
     def _links(self): return [([i.id, n], card_name(i, f" v{n + 1}" if len(L) > 1 else "")) for i in self.m.p.instruments.values() if i.on_card and i.zones for L in [velocity_layers(i.zones)] for n in range(len(L))]
     def _values(self):
         q = self.cur; self.quiet = True
@@ -227,7 +230,7 @@ class PatchPage(QWidget):
             else: p = C[k] if t is None else T[k]; v = get(q.common if t is None else q.tones[t], p); w.setCurrentIndex(v - p.lo) if p.words else w.setValue(v)
         for (t, s), e in self.env.items(): x = ENV[s]; g = lambda a, n: [q.t(t, f"{x}_{a}{i + 1}") for i in range(n)]; L = g("l", 4) if x != "aenv" else g("l", 3) + [0]; e.set(g("t", 4), [v - 63 for v in L] if x == "penv" else L, -63 if x == "penv" else 0, 63 if x == "penv" else 127, 0, x == "aenv")
         if self.g.checkedId() == 1: a, b = q.c("struct12"), q.c("struct34"); self.l_str.setText(f"Tones 1+2, type {a + 1}: {STRUCT[a]}\nTones 3+4, type {b + 1}: {STRUCT[b]}" + ("\nIn types 2-10 the first tone of the pair runs through the second, so its own output settings are ignored. If one tone of a pair is off, the other plays as type 1." if a or b else ""))
-        n = [f"tone {t + 1}" for t in sorted(self.mute)]; self.l_view.setText(("Solo: " + ", ".join(f"tone {t + 1}" for t in sorted(self.solo)) if self.solo else "Muted: " + ", ".join(n) if n else "") if self.g.checkedId() == 0 else ""); self.quiet = False
+        n = [f"tone {t + 1}" for t in sorted(self.mute)]; self.l_view.setText(("Solo: " + ", ".join(f"tone {t + 1}" for t in sorted(self.solo)) if self.solo else "Muted: " + ", ".join(n) if n else "Keyboard: dry card waves only") if self.g.checkedId() == 0 else ""); self.l_view.setToolTip("The keyboard below plays the card waves of the tones that are on, without filters, envelopes or effects. Hear the full patch on the synth."); self.quiet = False
     def _toggle(self, s, k): s.symmetric_difference_update({k}); self.form()
 
     # ---- editing
@@ -280,7 +283,26 @@ class PatchPage(QWidget):
                 if s == "Wave": q.links[x] = copy.copy(q.links[t])
         self._change(f); self.m.say(f"Copied {s or 'everything'} from tone {t + 1} to the other tones")
     def init(self, t): self._change(lambda q: self._put(q, t, blank_tone(), None)); self.m.say(f"Tone {t + 1} is back to its starting settings")
-    def browse(self, t): self.dlg = WaveBrowser(self, t); self.dlg.setAttribute(Qt.WA_DeleteOnClose); self.dlg.open()
+    def browse(self, t):
+        if self.dlg: self.dlg.close()
+        d = self.dlg = WaveBrowser(self, t); d.finished.connect(lambda _: self._browsed(d)); d.show()      # not modal, so the keyboard stays playable
+    def _browsed(self, d):
+        if self.dlg is d: self.dlg = None; self.hear = None; self.audio_changed()
+        d.deleteLater()
+    def audio_zones(self):
+        """What the keyboard plays here: the dry card waves of the tones that sound, within their key and velocity ranges."""
+        P = self.m.p; out = []
+        def layer(l): i = P.instruments.get(l[0]); L = velocity_layers(i.zones) if i else []; return (L[l[1]][2], i.drum) if l[1] < len(L) else ([], False)
+        if self.hear: z, d = layer(self.hear); return [(x.lo, x.hi, 1, 127, x.asset, d) for x in z]
+        if not self.cur: return out
+        t = self.sounding()[1]
+        for n, l in enumerate(self.cur.links):
+            if l and t[n][0]:
+                z, d = layer(l); a, b, v, w = (self.cur.t(n, k) for k in ("key_lo", "key_hi", "vel_lo", "vel_hi"))
+                out += [(max(x.lo, a), min(x.hi, b), max(1, v), w, x.asset, d) for x in z if max(x.lo, a) <= min(x.hi, b)]
+        return out
+    def audio_changed(self):
+        if self.m.stack.currentWidget() is self and self.audio_zones() != self._sig: self._sig = self.audio_zones(); self.m.audition()
     def set_wave(self, t, link=None, group=0, board=1, wave=0):
         def f(q):
             for x in self._targets(t):
@@ -366,6 +388,7 @@ class PatchPage(QWidget):
         for i in range(4): t[i][0] = int(bool(t[i][0]) and (i in self.solo if self.solo else i not in self.mute))
         return c, t
     def _push(self):
+        self.audio_changed()
         if self.c_live.isChecked() and self.cur and self.prof.editable and self.m.out_ready():
             c, t = self.sounding()
             if not problems(c, t): self.m.link.live(c, t)
@@ -460,7 +483,7 @@ class WaveBrowser(QDialog):
         self.page.set_wave(self.t, k) if d == "card" else self.page.set_wave(self.t, None, d[0], d[1], k); self.accept()
     def hear(self):
         k = self._row()
-        if k: self.page.m.ins = self.page.m.p.instruments[k[0]]; self.page.m.targets.button(3).setChecked(True); self.page.m.map.refill(); self.page.m.audition(); self.page.m.say("Play the keyboard to hear it")
+        if k: self.page.hear = k; self.page.audio_changed(); self.page.m.say("Play the keyboard to hear it")
     def load(self):
         f, _ = QFileDialog.getOpenFileName(self, "Load wave names", str(Path.home()), "Text or CSV (*.txt *.csv)")
         if f: self.load_file(f)

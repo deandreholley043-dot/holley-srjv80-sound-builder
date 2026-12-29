@@ -1,0 +1,55 @@
+# Engineering specification, version 0.4.0
+
+## Modules
+
+| Module | Role |
+| --- | --- |
+| `holley/patch/params.py` | Every XP-30 patch parameter: offset, range, size and label |
+| `holley/patch/profiles.py` | One profile per model family: model ID, common length, slots, built-in boards, missing parameters |
+| `holley/patch/syx.py` | Builds and parses SysEx. Checks addresses, device ID, length and checksum |
+| `holley/patch/model.py` | Patch object, templates, linking tones to card waves |
+| `holley/midi/link.py` | Identify, read, back up, send, live edit, protected write |
+| `holley/midi/sim.py` | Simulated XP-30 for tests and the self-test. It rejects bad packets |
+| `holley/layer.py` | Prints two sounds into one WAV |
+| `holley/ui/patchpage.py`, `holley/ui/layerpage.py` | Interface only |
+
+## SysEx
+
+| Item | Value | Source |
+| --- | --- | --- |
+| Model ID, commands | 6AH; DT1 12H, RQ1 11H | XP-30 Owner's Manual |
+| Temporary patch, USER patch n | `03 00 00 00`, `11 n-1 00 00` | XP-30 Owner's Manual |
+| Common and tone blocks | Offsets `00 00`, `10 00`, `12 00`, `14 00`, `16 00` | XP-30 Owner's Manual |
+| Tone length | 129 bytes | XP-30 Owner's Manual |
+| Common length | 74 (XP-30, JV-2080, JV-1010), 73 (XP-50/60/80), 72 (JV-1080) | Manuals, and public transcriptions listed in `profiles.py` |
+| Packets | At most 128 data bytes, at least 20 ms apart | XP-30 Owner's Manual |
+| Checksum | Two's complement of address plus data, 7 bits | XP-30 Owner's Manual |
+
+Versions before 0.4.0 sent each 129-byte tone in one packet, one byte over Roland's limit. A tone is now sent as 128 + 1.
+The reader accepts both forms, because some synths are reported to send unsplit dumps.
+
+## Safety rules in the code
+
+1. `write_user` is the only function that writes permanent memory. It refuses to run without `confirmed=True`, which only
+   the confirmation dialog passes.
+2. It makes a backup, reads the backup file back and compares it before the first write. Backups are never replaced.
+3. Every written patch is read back and compared.
+4. Cancel works during the backup. Once writing starts it finishes, so a bank is not left half-written.
+5. Live edits go only to the temporary area. Only changed bytes are sent, and the newest state wins.
+6. Models with a different patch format cannot be edited, exported or sent to.
+7. The app never sends flash or card programming commands.
+
+## Combining two sounds
+
+Each side is rendered with its own edits and loop, resampled to 32 kHz, pitch-shifted by resampling, faded, delayed and
+scaled. The sides are then mixed, or crossfaded with an equal-power curve. The result is a 24-bit mono WAV saved as a new
+original, with its settings stored in the project. Limit: 60 seconds here, 31.7 seconds for one sound on a card.
+
+## Project file
+
+`project.json` gained `settings.profile` and, on combined sounds, `layer`. Projects from 0.3.0 open unchanged.
+
+## Not built
+
+EQ, sample effects, 8 and 12-bit modes, Curtis filters, spectral morphing and WAV-only chorus, reverb and delay. See
+[STATUS.md](STATUS.md).
