@@ -116,7 +116,8 @@ def _prepare(p, a, opt, issues):
     if r.pitched: root, fine = r.root, 1024 - round(r.cents / 100 * 1024)
     else: root, fine = 60, 1024
     while fine < 0: root += 1; fine += 1024
-    while fine > 2047: root -= 1; fine -= 1024
+    while fine > 2047 and root: root -= 1; fine -= 1024
+    root, fine = min(root, 127), min(fine, 2047)
     f = a.analysis["pitch"]; return _Prep(a.name, a.id, x, inc, root, fine, (r.root + r.cents / 100) if r.pitched and f["pitched"] else None)
 
 
@@ -126,7 +127,7 @@ def _signature(q): return hashlib.sha256(q.x.tobytes() + repr((q.loop, q.root, q
 def plan(p, opt=None, progress=lambda i, n: True, instruments=None):
     """Prepare and place everything. -> dict used by the page and by build(). Never raises for user problems."""
     opt = opt or Options(); issues: list[Issue] = []; ins = [i for i in (instruments or p.instruments.values()) if i.on_card]
-    if not ins: issues.append(Issue("error", "Card", "No instrument is ticked for the card. Create one on the Multisample mapping page.")); return dict(issues=issues, preps=[], waves=[], samples=[], free=[image.PAYLOAD] * 8, options=opt)
+    if not ins: issues.append(Issue("error", "Card", "No instrument is ticked for the card. Create one on the Multisample mapping page.")); return dict(issues=issues, preps=[], waves=[], samples=[], use=[], free=[image.PAYLOAD] * 8, options=opt)
     need = list(dict.fromkeys(z.asset for i in ins for z in i.zones)); preps = {}
     for n, k in enumerate(need):
         if not progress(n, len(need)): raise InterruptedError("Cancelled")
@@ -281,10 +282,11 @@ def verify(p, d, card, issues, step=lambda i: True, instruments=None):
                 if s is None or asset not in d["owners"][s]: bad(u["wave"], f"key {note_name(key)} plays the wrong sound"); break
         if any(card.lookup(w, k) is None for k in range(128)): bad(u["wave"], "some keys have no sound")
     # every key at every velocity must reach the sound the instrument intends
-    ins = {i.name: i for i in (instruments or p.instruments.values()) if i.on_card}
-    for name, i in ins.items():
+    for i in (instruments or p.instruments.values()):
+        if not i.on_card: continue
+        name = i.name
         if i.rhythm: continue                    # one wave per drum, already checked above
-        us = [(n, u) for n, u in enumerate(d["use"]) if u["instrument"] == name]
+        us = [(n, u) for n, u in enumerate(d["use"]) if u["id"] == i.id]
         for z in i.zones:
             for vel in {z.lovel, z.hivel, (z.lovel + z.hivel) // 2}:
                 hit = [n for n, u in us if u["lovel"] <= vel <= u["hivel"]]

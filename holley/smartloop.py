@@ -86,7 +86,7 @@ def measure(x, rate, start, end, period=None, tonal=True, policy: Policy | None 
         A, B = _bands(head, rate), _bands(tail, rate); top = max(A.max(), B.max(), 1e-20)
         on = np.maximum(A, B) > top * 1e-4
         d = 10 * np.log10((A[on] + top * 1e-7) / (B[on] + top * 1e-7))
-        m["spectral_db"] = float(np.sqrt((d ** 2).mean()))
+        m["spectral_db"] = float(np.sqrt((d ** 2).mean())) if on.any() else 99.0       # silence is not a usable loop
     m["cents"] = None
     if tonal and period:
         k = max(1, round(L / period)); m["cycles"] = k

@@ -31,8 +31,9 @@ def sha256(path) -> str:
     return h.hexdigest()
 
 
-def safe_name(s: str, limit=80) -> str:
-    s = re.sub(r"[^\w .()#+-]", "_", s).strip(" .")[:limit] or "Untitled"
+def safe_name(s: str, limit=48) -> str:
+    """Valid on Windows too: no special characters, no trailing dot or space, short enough for its 260-character paths."""
+    s = re.sub(r"[^\w .()#+-]", "_", s).strip(" .")[:limit].rstrip(" .") or "Untitled"
     return "_" + s if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)", s.split(".")[0]) else s
 
 
@@ -338,12 +339,12 @@ class Project:
         while n.lower() in used or (folder and (folder / n).exists()): n = f"{base} {c}.wav"; c += 1
         used.add(n.lower()); return n
 
-    def export_sfz(self, ins: Instrument, folder, bits=24, cut=False):
+    def export_sfz(self, ins: Instrument, folder, bits=24, cut=False, title=None):
         """Self-contained folder: SFZ beside its WAVs, plus a manifest."""
         if not ins.zones: raise ProjectError("The instrument has no zones")
         bad = [p for p in self.map_problems(ins) if "above the high" in p]
         if bad: raise ProjectError(bad[0])
-        out = Path(folder) / safe_name(ins.name)
+        out = Path(folder) / safe_name(title or ins.name)
         if out.exists() and any(out.iterdir()): raise ProjectError(f"'{out.name}' already exists there and is not empty")
         out.mkdir(parents=True, exist_ok=True); used, files, rows, regs = set(), {}, [], []
         for z in ins.zones:

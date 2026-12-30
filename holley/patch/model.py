@@ -95,5 +95,4 @@ def resolve(patch: Patch, use, number):
             if tones[i][0]: bad.append(f"tone {i + 1} uses a wave that is no longer on the card")
             continue
         put(tones[i], T["group"], 2); put(tones[i], T["group_id"], number); put(tones[i], T["wave"], n)
-    if not any(t[0] for t in tones): bad.append("every tone is off")
     return list(patch.common), tones, bad

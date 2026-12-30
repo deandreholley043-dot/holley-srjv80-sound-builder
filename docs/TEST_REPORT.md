@@ -1,6 +1,6 @@
-# Test report, version 0.7.0 (2026-12-29)
+# Test report, version 0.7.1 (2026-12-29)
 
-261 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
+272 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
 
 | Requirement | Result | How |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | One-off comparison, not part of the 261 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 272 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |
@@ -49,6 +49,22 @@ higher or C7 played softly, play once without a loop. These are measurements; no
 
 Differences are from the smooth trend across the keys, in RMS dB. About half of the tone damage added on purpose was removed.
 One very quiet note reached the 9 dB limit and stayed 8 dB low. Nobody has judged the sound by ear yet.
+
+## Bug hunt for 0.7.1
+
+Unusual and damaged WAV files went through every feature, and random clicking (over 6,000 actions) used the whole window
+with a simulated XP-30. No crash or damaged project was seen in the window. These bugs were found and fixed, each with a test:
+
+1. One very short sound stopped New piano for the whole selection.
+2. Two instruments or kits with the same name stopped the package or overwrote each other's file.
+3. One silent patch stopped every patch from being exported.
+4. A drum above D7 stopped the package, instead of being left out with a warning.
+5. Long names could pass Windows' path limit or end in a space or dot.
+6. Even out could push a loud sound into clipping on export.
+7. A loop in silence got an undefined score.
+8. SYX files saved without typing the ending had none.
+9. A root of C-1 tuned to -100 cents stopped the card build with an unhelpful message.
+10. A patch using an instrument that was no longer on the card could give an unhelpful message.
 
 ## First hardware test, in a safe order
 

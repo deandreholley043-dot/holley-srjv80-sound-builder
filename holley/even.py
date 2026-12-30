@@ -71,7 +71,7 @@ def plan(p, assets, zones, amount=1.0, progress=lambda i, n: True):
     import warnings
     from .card.build import velocity_layers
     from .recipe import carry_loop, out_rate
-    layers = velocity_layers([z for z in zones if assets[z.asset].recipe.pitched]); out, rows, few = {}, [], []; total = sum(len(L[2]) for L in layers) * 2; step = 0
+    layers = velocity_layers([z for z in zones if assets[z.asset].recipe.pitched]); out, rows, few, peak = {}, [], [], 0.0; total = sum(len(L[2]) for L in layers) * 2; step = 0
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         for n, (lv, hv, Z) in enumerate(layers):
@@ -97,9 +97,11 @@ def plan(p, assets, zones, amount=1.0, progress=lambda i, n: True):
                 for (y, k), r in zip(Y, R):
                     if not progress(min(step, total - 1), total): raise InterruptedError("Cancelled")
                     step += 1; after.append(measure(apply(y, k, r.even_db, r.even_tone), k, r.f0))
-            dl2, dt2, _ = spread(x, np.array([m[0] for m in after]), np.array([m[1] for m in after]))
+            top = max([np.abs(apply(y, k, r.even_db, r.even_tone)).max() for (y, k), r in zip(Y, R)], default=0); peak = max(peak, float(top)); dl2, dt2, _ = spread(x, np.array([m[0] for m in after]), np.array([m[1] for m in after]))
             for i, (z, r) in enumerate(zip(Z, R)):
                 up, down = max(0, min(z.hi, 108) - r.root), max(0, r.root - max(z.lo, 21)); out[z.asset] = r; rows.append(dict(asset=z.asset, name=assets[z.asset].name, root=r.root, layer=n, volume=float(dl[i]), volume_after=float(dl2[i]), tone=float(dt[i]), tone_after=float(dt2[i]), up=up, down=down, limited=abs(r.even_db) >= MAX_GAIN - .01))
+    if peak > .97 and not few:                             # lower every note together, so nothing clips and the balance stays
+        for r in out.values(): r.even_db = round(r.even_db - 20 * float(np.log10(peak / .97)), 2)
     rms = lambda k: float(np.sqrt(np.mean([q[k] ** 2 for q in rows]))) if rows else 0.0
     return dict(recipes=out, rows=rows, few=few, volume=(rms("volume"), rms("volume_after")), tone=(rms("tone"), rms("tone_after")), gaps=gaps(rows))
 

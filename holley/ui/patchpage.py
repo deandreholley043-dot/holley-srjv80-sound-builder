@@ -356,7 +356,7 @@ class PatchPage(QWidget):
             class Q: patches = {k: keep[k] for k in ids}
             return finished_patches(Q, use, o.number)
         return finished_patches(P, use, o.number)
-    def _save(self, title, name): f, _ = QFileDialog.getSaveFileName(self, title, str(Path(self.m.st.value("card_dir", str(Path.home()))) / name), "SysEx (*.syx)"); return f
+    def _save(self, title, name): f, _ = QFileDialog.getSaveFileName(self, title, str(Path(self.m.st.value("card_dir", str(Path.home()))) / name), "SysEx (*.syx)"); return f if not f or f.lower().endswith(".syx") else f + ".syx"
     def export_one(self):
         f = self._save("Export this patch", f"{safe_name(self.cur.name)}.syx")
         if f: self.export_one_to(f)

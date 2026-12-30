@@ -1,6 +1,6 @@
 # Holley SR-JV80 Sound Builder
 
-Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.7.0 evens out pianos.
+Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.7.1 evens out pianos.
 
 ## What works now
 

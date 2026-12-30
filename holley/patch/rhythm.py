@@ -30,7 +30,7 @@ def from_instrument(ins, use, number):
     where = {u["layer"]: n for n, u in enumerate(use) if u["id"] == ins.id}; notes = {k: list(BLANK) for k in KEYS}; bad = []
     for d in notes.values(): d[2] = number
     for i, z in enumerate(top_layers(ins)):
-        if z.lo not in notes: bad.append(f"key {z.lo} is outside B1 to D7"); continue
+        if z.lo not in notes: continue              # outside B1 to D7; the card check warns about it
         n = where.get(i)
         if n is None: bad.append(f"key {z.lo}: its wave is not on the card"); continue
         d = notes[z.lo]; cents = round(z.tune * 100); semi = round(cents / 100)

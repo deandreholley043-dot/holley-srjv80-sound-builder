@@ -55,6 +55,7 @@ def level_track(y, rate, hop=.05):
 
 def decay(y, rate, ls):
     """How fast the note is fading around the loop start, in dB per second."""
+    if len(y) < .5 * rate: return 10.0
     e, hop = level_track(y, rate); d = 20 * np.log10(e); a, b = max(int(e.argmax()) + 1, int((ls / rate - .6) / hop)), int((ls / rate + 1.2) / hop); d = d[a:b]
     if len(d) < 6: return 10.0
     return float(np.clip(-np.polyfit(np.arange(len(d)) * hop, d, 1)[0], 1.5, 60))
@@ -63,7 +64,7 @@ def decay(y, rate, ls):
 def find(y, rate, f0, policy, count=3):
     """Three loops: natural first (long recording kept), then shorter ones that save space."""
     from .smartloop import Loop, measure
-    if not f0: return []
+    if not f0 or len(y) < .3 * rate: return []            # too short to hold a loop
     e, hop = level_track(y, rate); pk = int(e.argmax()); floor = float(np.percentile(e, 3)) if len(e) > 20 else 0
     ok = np.flatnonzero((e > e.max() * 10 ** (-42 / 20)) & (e > 2 * floor)); ok = ok[ok >= pk]
     if not len(ok): return []

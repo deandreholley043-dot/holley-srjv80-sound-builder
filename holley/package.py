@@ -14,6 +14,16 @@ from .patch.profiles import PROFILES
 from .project import Project, ProjectError, safe_name, sha256
 
 
+def unique_names(items):
+    """A file name for each, numbered where two share one."""
+    out, used = [], set()
+    for i in items:
+        base = safe_name(i.name); n, c = base, 2
+        while n.lower() in used: n = f"{base[:44]} {c}"; c += 1
+        used.add(n.lower()); out.append(n)
+    return out
+
+
 def finished_patches(p, use, number):
     """-> [(patch, common, tones)]; raises with every problem listed."""
     out, bad = [], []
@@ -126,9 +136,9 @@ def export_package(p, parent, first=1, progress=lambda i, n: True, date=""):
         else: shutil.rmtree(tmp / "Patches")
         kits = finished_kits(p, use, opt.number)
         if kits and not prof.rhythm: raise ProjectError(f"The Rhythm Set layout of the {prof.name} is not confirmed. Choose the XP-30 or JV-1080, or untick the drum kits.")
-        for n, (i, c, d) in enumerate(kits):
-            write_rhythm(tmp / "Rhythm Sets" / f"{safe_name(i.name)} - hear now.syx", c, d, rhythm.TEMP, dev)
-            if n < 2: write_rhythm(tmp / "Rhythm Sets" / f"{safe_name(i.name)} - overwrites USER rhythm {n + 1}.syx", c, d, rhythm.user(n + 1), dev)
+        for n, ((i, c, d), kn) in enumerate(zip(kits, unique_names([k[0] for k in kits]))):
+            write_rhythm(tmp / "Rhythm Sets" / f"{kn} - hear now.syx", c, d, rhythm.TEMP, dev)
+            if n < 2: write_rhythm(tmp / "Rhythm Sets" / f"{kn} - overwrites USER rhythm {n + 1}.syx", c, d, rhythm.user(n + 1), dev)
         if not kits: (tmp / "Rhythm Sets").rmdir()
         used, files = set(), {}
         for n, a in enumerate(p.assets.values()):
@@ -136,7 +146,7 @@ def export_package(p, parent, first=1, progress=lambda i, n: True, date=""):
             if a.sha256 in files: continue
             fn = p._unique(a.name, used); shutil.copyfile(p.path(a), tmp / "Original WAV" / fn); files[a.sha256] = f"Original WAV/{fn}"
             if sha256(tmp / "Original WAV" / fn) != a.sha256: raise ProjectError(f"The original of {a.name} has changed or is damaged")
-        for i in ins: p.export_sfz(i, tmp / "SFZ")
+        for i, n in zip(ins, unique_names(ins)): p.export_sfz(i, tmp / "SFZ", title=n)
         write_map(tmp / f"{name} map.csv", rep, use, pats)
         d = p.to_dict(); d["wav_files"] = files; (tmp / "project.json").write_text(json.dumps(d, indent=1), "utf-8")
         (tmp / f"{name} report.txt").write_text(install_text(p, rep, pats, first, bank) + "\n" + (kit_text(p, kits) if kits else "") + "=" * 72 + "\n\n" + report_text(rep), "utf-8")

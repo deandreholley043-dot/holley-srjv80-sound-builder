@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.7.0. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.7.1. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
