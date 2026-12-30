@@ -80,13 +80,33 @@ def moved(d):
 def offset(d): return moved(d) - (d or {}).get("rooted", 0.0)      # how far the edited audio sits from its root
 
 
+def _motion(s):
+    """The movement of one effect as filter settings, or None."""
+    p = s["p"]
+    if s["fx"] == "jdphase": return dict(mod="lfo", depth=jd.PHASE_OCT * p["depth"] / 100, rate=p["rate"], phase=0.0) if p["depth"] and p["pmix"] else None
+    return p if p.get("mod", "off") != "off" and p["depth"] else None
+
+
+def turns(d):
+    """Does anything repeat (LFO or phaser)?"""
+    return any((_motion(s) or {}).get("mod") == "lfo" for s in sounding(d).get("slots", []))
+
+
+def fit_turns(d, seconds):
+    """The same rack with every repeating movement making a whole number of turns in one loop, at the nearest possible speed."""
+    d = copy.deepcopy(d)
+    for s in d["slots"]:
+        if (_motion(s) or {}).get("mod") == "lfo": hi = next(c.hi for c in ALL[s["fx"]].params if c.key == "rate"); s["p"]["rate"] = max(1, min(round(s["p"]["rate"] * seconds), int(hi * seconds))) / seconds
+    return clean(d)
+
+
 def drift(d, start, end, blend=0.0):
     """Octaves by which a moving cutoff fails to line up when the loop returns (all in seconds). The blend borrows sound from
     just before the loop start, so that part counts too."""
     out = 0.0; a = max(0.0, start - blend); u = np.linspace(a - start, 0, 40)
     for s in sounding(d).get("slots", []):
-        p = s["p"]
-        if p.get("mod", "off") == "off" or not p["depth"]: continue
+        p = _motion(s)
+        if not p: continue
         m = movement(2 + int(end * 1000), 1000, p); v = lambda t: np.interp(t * 1000, np.arange(len(m)), m)
         out = max(out, float(np.abs(v(start + u) - v(end + u)).max()) if p["mod"] == "lfo" else float(np.ptp(v(np.linspace(a, end, 400)))))
     return out
@@ -151,6 +171,7 @@ def presets():
         r(S("jddist", type="2", drive=45), S("jdspec", b3=3.0, b4=4.0, b1=-3.0, width=2), name="Tube lead"),
         r(S("jddist", type="7", drive=60, mix=70), name="Fuzz"),
         r(S("jdspec", b1=9.0, b2=-6.0, b3=10.0, b4=-6.0, b5=9.0, width=5, gain=-6.0), name="Hollow voice"),
+        r(S("jdphase", rate=.3, depth=50, res=35), name="Slow phase"),
         r(S("jdenh", sens=60, mix=45), name="Sparkle"),
         r(S("cem3372", gain=-5.0, cutoff=400, res=45, mod="sweep", depth=4, up_ms=2500), name="Opening sweep"),
         r(S("cem3372", gain=-5.0, cutoff=7000, res=45, mod="sweep", depth=-4, up_ms=2500), name="Closing sweep")]
@@ -166,5 +187,6 @@ def response(slots, eq, rate, n=16384):
         s = copy.deepcopy(s)
         if "mod" in s["p"]: s["p"]["mod"] = "off"
         if "fm" in s["p"]: s["p"]["fm"] = 0
+        if s["fx"] == "jdphase": s["p"]["depth"] = 0.0
         y = run_slot(y, rate, s)
     return np.fft.rfftfreq(n, 1 / rate), 20 * np.log10(np.abs(np.fft.rfft(y[:, 0])) / 1e-3 + 1e-9)

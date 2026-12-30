@@ -5,7 +5,7 @@ import numpy as np, pytest
 from holley import fx
 from holley.fx import filters as F, color, level
 from holley.analysis import pitch
-from holley.recipe import Recipe, render, rendered_frames, carry_loop, resample
+from holley.recipe import Recipe, out_rate, render, rendered_frames, carry_loop, resample
 from holley.project import Project
 from holley.wavio import write_wav
 from holley.card import build as cardbuild, Options
@@ -27,7 +27,7 @@ def harmonics(y, f=220):
 def test_catalog_is_complete_and_dry():
     assert len(fx.THE_27) == 27 and len(set(fx.THE_27)) == 27 and len([f for f in fx.LIST if f.group == "curtis"]) == 5 and {f.group for f in fx.LIST} == set(fx.GROUPS)
     assert not any(w in (f.key + f.name).lower() for f in fx.LIST for w in ("chorus", "reverb", "delay", "echo", "flanger"))
-    assert len(fx.presets()) == 14 and all(len(p["slots"]) <= 8 for p in fx.presets().values())
+    assert len(fx.presets()) == 15 and all(len(p["slots"]) <= 8 for p in fx.presets().values())
 
 
 def test_bypass_is_exact():
@@ -213,6 +213,21 @@ def test_enhancer_makes_overtones_that_were_not_there():
     sh = lambda y: rms(np.diff(y[:, 0])) / rms(y); a, b, c = (sh(run(saw, S("jdenh", sens=50, mix=m))) for m in (0, 40, 100)); assert a < b < c and run(saw, S("jdenh", sens=0)) is saw and np.abs(run(saw, S("jdenh", mix=100))).max() <= np.abs(saw).max() + 1e-9
 
 
+def test_phaser_notches_resonance_and_movement():
+    for res in (0, 60): q, y = fx.response([S("jdphase", manual=1000, res=res)], None, 48000, 1 << 16); assert at(q, y, 414.2) < -30 and at(q, y, 2414.2) < -30 and abs(at(q, y, 1000)) < .05 and y.max() < .01
+    a, b = (np.mean(fx.response([S("jdphase", res=r)], None, 48000)[1] < -6) for r in (0, 90)); assert b > a                 # resonance leaves narrower peaks
+    assert run(saw, S("jdphase", pmix=0)) is saw and np.abs(run(saw, S("jdphase", res=100))).max() < 2 * np.abs(saw).max()
+    x = np.tile(np.random.default_rng(1).normal(size=(R, 1)) * .1, (4, 1)); y = run(x, S("jdphase", rate=1, depth=80)); assert np.abs(y[2 * R:3 * R] - y[R:2 * R]).max() < 1e-6 and np.abs(run(x, S("jdphase", rate=1.5, depth=80))[2 * R:3 * R] - y[R:2 * R]).max() > .01          # whole turns repeat exactly
+
+
+def test_repeating_movement_is_matched_to_the_loop(proj):
+    a = next(iter(proj.assets.values())); r = a.recipe; L = proj.find_loops(a); r.loop_style, r.loop_start, r.loop_end = "forward", L[0].start, L[0].end; sec = (r.loop_end - r.loop_start) / R
+    for s in (S("jdphase", rate=1.37 / sec if sec > 1 else 1.37, depth=70), S("cem3372", mod="lfo", rate=1.37, depth=1.5)):
+        d = fx.rack(s); assert fx.turns(d); e = fx.fit_turns(d, sec); n = e["slots"][0]["p"]["rate"] * sec; assert abs(n - round(n)) < 1e-9 and n > .5 and fx.drift(e, r.loop_start / R, r.loop_end / R, .1) < .02
+        assert "still moving" not in str(proj.check_loop(a, replace(r, fx=e)).failures)
+    bad = fx.rack(S("jdphase", rate=max(.1, 1.5 / sec), depth=100)); assert "still moving" in str(proj.check_loop(a, replace(r, fx=bad)).failures) and not fx.turns(fx.rack(S("tube")))
+
+
 def test_fuzz_does_not_alias():
     y = run(sine(3000), S("jddist", type="7", drive=100))[:, 0]; s = np.abs(np.fft.rfft(y * np.blackman(len(y)))); q = np.arange(len(s)) * R / len(y); keep = np.min([np.abs(q - 3000 * n) for n in range(7)], 0) > 60; assert db(s[keep].max() / s.max()) < -38
 
@@ -284,6 +299,11 @@ def test_page_root_follows_and_batch(ui):
     a = pick(ui, "Organ"); root = a.recipe.root; ui.goto(ui.fxp); P = ui.fxp; P.add("shifter"); P.knobs["semi"].b.setValue(3); ui.wait(lambda: not P.t.isActive() and P.b_root.isVisible()); f = a.recipe.f0; P.b_root.click(); ui.wait()
     assert a.recipe.root == root + 3 and abs(a.recipe.f0 / f - 1) < 1e-9 and not P.b_root.isVisible(); assert P.heard(a.recipe, a) is a.recipe; P.without = True; h = P.heard(a.recipe, a); P.without = False; assert h.root == root and not h.fx
     ids = [k for k in ui.p.assets if k != a.id]; P.spread(ids); ui.wait(lambda: not ui.busy, 90); assert all(ui.p.assets[k].recipe.fx["slots"][0]["p"]["semi"] == 3 and ui.p.assets[k].recipe.fx["rooted"] == 0 for k in ids); ui.undo(); ui.wait(); assert not any(ui.p.assets[k].recipe.fx for k in ids)
+
+
+def test_page_matches_the_phaser_to_the_loop(ui):
+    a = pick(ui, "Organ"); ui.wave.find(); ui.wait(lambda: a.loop_state == "passed"); ui.goto(ui.fxp); P = ui.fxp; sec = (a.recipe.loop_end - a.recipe.loop_start) / out_rate(a.recipe, a.rate); P.add("jdphase"); P.knobs["depth"].b.setValue(100); P.knobs["rate"].b.setValue(min(10, 1.5 / sec)); ui.wait(lambda: not P.t.isActive())
+    if not P.b_turn.isHidden(): P.b_turn.click(); ui.wait(lambda: not P.t.isActive()); n = a.recipe.fx["slots"][0]["p"]["rate"] * sec; assert abs(n - round(n)) < 1e-6 or n < 1; assert n < 1 or P.b_turn.isHidden()
 
 
 def test_page_fits_a_sweep(ui):

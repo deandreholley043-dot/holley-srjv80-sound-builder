@@ -1,4 +1,4 @@
-# Engineering specification, version 0.10.0
+# Engineering specification, version 0.11.0
 
 ## Modules
 
@@ -120,9 +120,10 @@ everything2 summaries of the CEM3372 sheet. 6. ob1000.blogspot.com, July 2012. 7
 ### JD-990 style effects
 
 `fx/jd.py`. From Roland's manual for the SH-4d effect "JD-Multi", which recreates the JD-800 group A effects (static.roland.com): the seven type names and
-one-line characters, Drive and Level 0-100, six bands at 250, 500, 1000, 2000, 4000 and 8000 Hz with +/-15 dB, width 1-5, Sens and Mix 0-100. That width 1 is
+one-line characters, Drive and Level 0-100, six bands at 250, 500, 1000, 2000, 4000 and 8000 Hz with +/-15 dB, width 1-5, Sens and Mix 0-100, and for the phaser Manual 50 Hz-15 kHz,
+Rate 0.1-10 Hz, Depth, Resonance and Mix 0-100. The phaser uses four all-pass stages, up to 3 octaves each way; both are our choice. That width 1 is
 wide and 5 narrow comes from one user article (donsolaris.com). Roland does not publish the curves, filters or Q values, so those are our own design,
-judged against the descriptions and not against a JD-990. The JD-990's phaser is left out: it was not asked for.
+judged against the descriptions and not against a JD-990.
 
 ### Filter math
 

@@ -89,14 +89,14 @@ class FxPage(QWidget):
         self.ab = QButtonGroup(self); q = []
         for i, t in enumerate(("With effects", "Without")): b = QPushButton(t); b.setCheckable(True); self.ab.addButton(b, i); q.append(b)
         self.ab.button(0).setChecked(True); self.ab.idClicked.connect(self._ab); self.match = QCheckBox("Same loudness"); self.match.setToolTip("Plays both at the same loudness, so louder does not just seem better. Only for listening here; exports keep their real level."); self.match.setChecked(True); self.match.clicked.connect(lambda _: m.audition())
-        self.stat = label("", "muted", True); self.b_root = button("Move the root too", self._root); self.b_root.hide(); self.b_fit = button("Fit sweep and loop", self._fit, tip="Finds the longest sweep that still leaves a clean loop after it"); self.b_fit.hide(); R.addLayout(row(label("Hear", "muted"), *q, self.match)); R.addLayout(row(self.b_root, self.b_fit)); R.addWidget(self.stat); self.label, self.row, self.card = label, row, card
+        self.stat = label("", "muted", True); self.b_root = button("Move the root too", self._root); self.b_root.hide(); self.b_fit = button("Fit sweep and loop", self._fit, tip="Finds the longest sweep that still leaves a clean loop after it"); self.b_fit.hide(); R.addLayout(row(label("Hear", "muted"), *q, self.match)); self.b_turn = button("Match speed to loop", self._turn, tip="Sets the nearest speed that makes whole turns in one loop, so nothing jumps"); self.b_turn.hide(); R.addLayout(row(self.b_root, self.b_fit, self.b_turn)); R.addWidget(self.stat); self.label, self.row, self.card = label, row, card
         self.t = QTimer(self, singleShot=True, interval=220, timeout=self.commit); self._fill_presets(); self._list(); self._editor()
 
     # ---------------------------------------------------------------- state
     def enable(self, b):
         a = bool(self.m.cur); s = 0 < self._slot() + 1; n = len(self.d["slots"])
         for w in (self.on, self.pre, self.b_save, self.l, self.sc): w.setEnabled(a)
-        self.b_add.setEnabled(a and n < fx.MAX_SLOTS); self.b_rm.setEnabled(a and s); self.b_up.setEnabled(a and s and self._slot() > 0); self.b_dn.setEnabled(a and s and self._slot() < n - 1); self.b_fit.setEnabled(b); self.b_all.setEnabled(a and b and bool(fx.sounding(self.d))); self.b_del.setVisible(self.pre.currentData() in self._mine())
+        self.b_add.setEnabled(a and n < fx.MAX_SLOTS); self.b_rm.setEnabled(a and s); self.b_up.setEnabled(a and s and self._slot() > 0); self.b_dn.setEnabled(a and s and self._slot() < n - 1); self.b_fit.setEnabled(b); self.b_turn.setEnabled(b); self.b_all.setEnabled(a and b and bool(fx.sounding(self.d))); self.b_del.setVisible(self.pre.currentData() in self._mine())
     def refill(self):
         """Called after every project change. Only rebuilds when the rack really differs from what is on screen."""
         a = self.m.cur; aid = a.id if a else None; new = (a.recipe.fx if a else None) or fx.rack()
@@ -254,6 +254,8 @@ class FxPage(QWidget):
     def _root(self):
         a = self.m.cur; s = fx.offset(a.recipe.fx); r = a.recipe; v = r.root + r.cents / 100 + s; k = int(np.clip(round(v), 0, 127)); self.d["rooted"] = fx.moved(a.recipe.fx); self.m.edit(a, fx=fx.clean(self.d), root=k, cents=round(float(np.clip((v - k) * 100, -100, 100)), 1)); self.m.say("Root moved to follow the pitch")
 
+    def _turn(self):
+        self.commit(); a = self.m.cur; r = a.recipe; sec = (r.loop_end - r.loop_start) / out_rate(r, a.rate); self.d = fx.fit_turns(self.d, sec); self._editor(); self.touch(); self.commit(); self.m.say(f"Speed matched to the {sec:.2f} s loop. A longer loop allows slower movement.")
     def _fit(self):
         from .main import apply_loop
         self.commit(); a = self.m.cur; r = replace(a.recipe); P = self.m.p; t0 = fx.sweep_time(r.fx)
@@ -281,6 +283,7 @@ class FxPage(QWidget):
                 t.append("loop still passes" if chk.passed else "loop needs another look: " + chk.failures[-1 if "still moving" in chk.failures[-1] else 0]); warn |= not chk.passed
                 if a.recipe == r and a.loop_state in ("passed", "review") and (a.loop_state == "passed") != chk.passed and fx.sounding(r.fx): a.loop_state = "passed" if chk.passed else "review"; self.m.t_save.start(); self.m.lib.refill()
             self.b_fit.setVisible(bool(chk and any('still moving' in f for f in chk.failures) and any(s['p'].get('mod') == 'sweep' for s in fx.sounding(r.fx).get('slots', []))))
+            self.b_turn.setVisible(bool(chk and any('still moving' in f for f in chk.failures) and fx.turns(r.fx) and self.b_fit.isHidden()))
             s_ = fx.offset(r.fx); s_ = 0 if abs(s_) < .005 else s_; self.b_root.setVisible(bool(s_) and r.pitched)
             if s_ and self.b_root.isVisible(): t.append(f"plays {s_:+.2f} semitones from its key")
             self.stat.setText(", ".join(t) + "."); self.stat.setStyleSheet(f"color:{WARN if warn else MUTED}")
@@ -294,10 +297,12 @@ class FxPage(QWidget):
         eq = d["eq"] if d["eq"]["mode"] != "off" else None
         if i < 0: return ("response", [("Equalizer", MINT, *fx.response([], eq, rate))], "", "") if eq else (None, [], "The equalizer is off. Choose a type to switch it on.", "")
         s = copy.deepcopy(d["slots"][i]); f = fx.ALL[s["fx"]]; p = s["p"]
-        if f.group in ("curtis", "filter", "clean") or s["fx"] == "jdspec":
+        if f.group in ("curtis", "filter", "clean") or s["fx"] in ("jdspec", "jdphase"):
             s["on"] = True; q, y = fx.response([s], None, rate); c = [("Response", MINT, q, y)]; k = (q > 20) & (q < limit(rate)); j = int(np.argmax(np.where(k, y, -999))); read = ""
             if p.get("mod", "off") != "off" and p["depth"]:
                 e = copy.deepcopy(s); e["p"]["cutoff"] = float(np.clip(p["cutoff"] * 2 ** p["depth"], 20, 14000)); e["p"].update({"cutoff2": float(np.clip(p["cutoff2"] * 2 ** p["depth"], 20, 14000))} if "cutoff2" in p else {}); c[0] = ("Start", MINT, q, y); c.append(("Furthest point", WARN, *fx.response([e], None, rate)))
+            if s["fx"] == "jdphase" and p["depth"]:
+                e = copy.deepcopy(s); e["p"]["manual"] = float(np.clip(p["manual"] * 2 ** (jd.PHASE_OCT * p["depth"] / 100), 50, 15000)); c[0] = ("Start", MINT, q, y); c.append(("Furthest point", WARN, *fx.response([e], None, rate)))
             if f.group == "curtis": lo = y[1 if p.get("mode", "lp") == "lp" else -8]; read = f"Measured: highest point {y[j]:+.1f} dB at {q[j]:,.0f} Hz" + (f", low end {y[2]:+.1f} dB" if p.get("mode", "lp") == "lp" else "")
             return "response", c, "", read
         v = np.linspace(-1, 1, 1601)

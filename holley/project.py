@@ -287,7 +287,7 @@ class Project:
 
     @staticmethod
     def _moving(l, r: Recipe, rate, blend):
-        if rack.drift(r.fx, l.start / rate, l.end / rate, blend) > .5: l.failures = [*l.failures, "the filter is still moving inside the loop"]; l.passed = False
+        if rack.drift(r.fx, l.start / rate, l.end / rate, blend) > .5: l.failures = [*l.failures, "the effect is still moving when the loop returns"]; l.passed = False
         return l
 
     def _check_loop(self, a: Asset, recipe: Recipe | None = None):

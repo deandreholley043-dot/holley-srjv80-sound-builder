@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.10.0. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.11.0. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -153,10 +153,12 @@ Found under **Add effect**, **JD-990 style**.
 | 7 Fuzz Dist | Like 6, with much more distortion |
 
 - **Distortion:** **Drive** sets how much, **Level** how loud.
+- **Phaser:** a moving swirl. **Manual** sets where, **Rate** how fast, **Depth** how far, **Resonance** how sharp. On a looped sound, use **Match speed to loop**, or it
+  jumps at every repeat. A loop of 1 second allows no slower than one swirl per second; for a slower one, use a longer loop or the synth's own phaser.
 - **Spectrum:** six bands, 250 Hz to 8 kHz, up to 15 dB up or down. **Bandwidth** 1 is wide and smooth; 5 is narrow and ringing.
 - **Enhancer:** **Sens** sets how easily new overtones are made, **Harmonics** how much of them you hear.
 
-The XP-30 has its own overdrive, distortion, spectrum and enhancer. Use those in the patch editor if you may want to change the effect later. An effect
+The XP-30 has its own overdrive, distortion, phaser, spectrum and enhancer. Use those in the patch editor if you may want to change the effect later. An effect
 printed into the sample stays there, but leaves the synth's effect free for something else.
 
 ### Filter sweeps and loops
@@ -170,7 +172,7 @@ and the sample takes less room on the card.
 ### Tips
 
 - Old 8-bit color adds noise to quiet, dark sounds. Lower **Mix** or use **12-bit**.
-- **Motion pad** wobbles slowly. If its loop fails the check, change **LFO speed** until one or more whole turns fit in the loop, or lower **Movement range**.
+- **Motion pad** wobbles slowly. If its loop fails the check, use **Match speed to loop**, or lower **Movement range**.
 - If the page says the sound is too loud, lower an **Output**.
 - After a pitch shift, **Move the root too** keeps the keyboard in tune.
 - Choose **Drums and hits** in the pitch effects for percussion.

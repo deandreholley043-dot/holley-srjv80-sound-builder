@@ -1,14 +1,15 @@
-"""Distortion, Spectrum and Enhancer after the JD-800 and JD-990.
+"""Distortion, Phaser, Spectrum and Enhancer after the JD-800 and JD-990.
 
 Published by Roland: the seven names and their one-line characters, Drive and Level 0-100, six bands at 250 Hz to 8 kHz with
-+/-15 dB and a shared width of 1-5, Sens and Mix 0-100. Not published: the curves and filters. Those are ours, chosen to fit the
++/-15 dB and a shared width of 1-5, Sens and Mix 0-100, and for the phaser Manual 50 Hz-15 kHz, Rate 0.1-10 Hz, Depth,
+Resonance and Mix 0-100. Not published: the curves and filters. Those are ours, chosen to fit the
 descriptions, with distortion rising from step 1 to step 7.
 """
 from __future__ import annotations
 import numpy as np
 from scipy import signal
 from .color import _match, bend, gain
-from .filters import biquad, limit
+from .filters import _four_loop, biquad, limit
 
 BANDS = (250, 500, 1000, 2000, 4000, 8000)
 WIDTH = (.7, 1.1, 1.8, 3.2, 6.0)                      # Q for width 1 to 5
@@ -29,7 +30,20 @@ def curve(p):
 def _chain(x, rate, L): return signal.sosfilt(np.array([biquad(k, f, rate, q, d) for k, f, q, d in L]), x, axis=0) if L else x
 
 
+PHASE_OCT = 3.0                                        # octaves each way at depth 100
+
+
+def phaser(x, rate, p):
+    """Four moving all-pass stages. Notches lie at 0.41 and 2.41 times the moving frequency. Resonance feeds the shifted sound back and
+    is scaled so the peaks stay at the level of the original."""
+    m = p["pmix"] / 100; r = .9 * p["res"] / 100 * m
+    if not m: return x
+    f = p["manual"] * 2.0 ** (PHASE_OCT * p["depth"] / 100 * np.sin(2 * np.pi * p["rate"] * np.arange(len(x)) / rate)); g = np.tan(np.pi * np.clip(f, 20, .45 * rate) / rate)
+    w = np.stack([_four_loop(x[:, c], g, "ap", -r, 0.0, 0.0, False) for c in range(x.shape[1])], 1); return (x + r * w + m * w) * (1 - r) / (1 + m)
+
+
 def run(x, rate, key, p):
+    if key == "jdphase": return phaser(x, rate, p)
     if key == "jdspec":
         L = [("bell", f, WIDTH[int(round(p["width"])) - 1], p[f"b{i}"]) for i, f in enumerate(BANDS, 1) if p[f"b{i}"] and f <= limit(rate)]; return _chain(x, rate, L)
     if key == "jddist":
