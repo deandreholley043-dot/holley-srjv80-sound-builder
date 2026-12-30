@@ -1,6 +1,6 @@
-# Test report, version 0.6.1 (2026-12-29)
+# Test report, version 0.7.0 (2026-12-29)
 
-254 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
+261 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
 
 | Requirement | Result | How |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | One-off comparison, not part of the 254 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 261 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |
@@ -37,6 +37,18 @@ testing only, not included in the app).
 
 The swings compare each finder's first choice on the notes where the piano loop passes. The remaining 8 notes, all D#7 or
 higher or C7 played softly, play once without a loop. These are measurements; nobody has judged the sound by ear yet.
+
+## Evening notes on the same recordings
+
+| 30 notes per strength | Volume differences | Tone differences |
+| --- | --- | --- |
+| Hard, as recorded | 1.9 to 0.0 dB | 3.6 to 1.9 dB |
+| Soft, as recorded | 2.4 to 0.0 dB | 3.8 to 1.7 dB |
+| Hard, made uneven on purpose | 4.1 to 0.0 dB | 4.1 to 2.1 dB |
+| Soft, made uneven on purpose | 4.8 to 1.5 dB | 4.4 to 1.9 dB |
+
+Differences are from the smooth trend across the keys, in RMS dB. About half of the tone damage added on purpose was removed.
+One very quiet note reached the 9 dB limit and stayed 8 dB low. Nobody has judged the sound by ear yet.
 
 ## First hardware test, in a safe order
 

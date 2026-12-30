@@ -384,6 +384,28 @@ def kit_zones(ins, make):
     return [(z.lo, z.hi, z.lovel, z.hivel, replace(c[z.asset], track=False, hold=True, gain=c[z.asset].gain * z.level / 100, pan=z.pan / 64, tune=z.tune, group=z.mute)) for z in ins.zones]
 
 
+class EvenDialog(QDialog):
+    """What sticks out, what the correction does about it, and which notes are worth recording."""
+    def __init__(self, page, ins, r, amount):
+        super().__init__(page); self.page, self.r = page, r; self.setWindowTitle("Even out"); self.resize(680, 560); V = QVBoxLayout(self); V.setSpacing(9); L = len({q["layer"] for q in r["rows"]}); rows = r["rows"]
+        a, b = r["volume"], r["tone"]; self.sum = label(f"Volume differences between notes: {a[0]:.1f} dB now, {a[1]:.1f} dB after.  Tone: {b[0]:.1f} dB now, {b[1]:.1f} dB after." if rows and not r["few"] else "At least 5 different notes are needed in every velocity layer before they can be compared.", None, True); V.addWidget(self.sum)
+        from ..even import FAR
+        g = r["gaps"]; w = []
+        if g: w.append("Wide key gaps. For a natural piano, also record around " + ", ".join(note_name(k) for k in g[:8]) + (f" and {len(g) - 8} more" if len(g) > 8 else "") + ". Math cannot replace missing notes.")
+        if any(q["limited"] for q in rows): w.append("Notes marked * needed more than the 9 dB limit. Record them again if you can.")
+        self.warn = label("\n".join(w), None, True); self.warn.setStyleSheet(f"color:{WARN}"); self.warn.setVisible(bool(w)); V.addWidget(self.warn)
+        self.t = table(["Note", "Sound"] + ["Layer"] * (L > 1) + ["Volume", "After", "Tone", "After", "Stretch"], 1); self.t.setAccessibleName("Notes compared with their neighbours"); self.t.setRowCount(len(rows)); V.addWidget(self.t, 1)
+        for n, q in enumerate(sorted(rows, key=lambda q: (q["root"], q["layer"]))):
+            far = max(q["up"], q["down"]); c = [(note_name(q["root"]), TEXT), (q["name"], TEXT)] + [(str(q["layer"] + 1), MUTED)] * (L > 1) + [(f"{round(q['volume'], 1) + 0.0:+.1f} dB", WARN if abs(q["volume"]) > 2 else TEXT), (f"{round(q['volume_after'], 1) + 0.0:+.1f} dB" + "*" * q["limited"], WARN if abs(q["volume_after"]) > 2 else MINT), (f"{q['tone']:.1f} dB", WARN if q["tone"] > 4 else TEXT), (f"{q['tone_after']:.1f} dB", WARN if q["tone_after"] > 4 else MINT), (f"{far} keys", WARN if far > FAR else TEXT)]
+            for k, (t, col) in enumerate(c): self.t.setItem(n, k, cell(t, col))
+        V.addWidget(label("Volume and tone show how far a note is from the smooth trend across the keyboard, so bass still sounds like bass. Your recordings are not changed.", "muted", True))
+        self.s = QComboBox(); self.s.addItem("Full correction", 1.0); self.s.addItem("Light correction", .5); self.s.setCurrentIndex(0 if amount == 1 else 1); self.s.setAccessibleName("Amount"); self.s.activated.connect(self._again); can = bool(rows) and not r["few"]
+        self.b_ok = button("Apply", self._apply, True); self.b_ok.setEnabled(can); self.b_off = button("Remove correction", self._off); self.b_off.setEnabled(any(P.recipe.even_db or P.recipe.even_tone for P in (page.m.p.assets[q["asset"]] for q in rows))); self.s.setEnabled(can); V.addLayout(row(self.s, self.b_ok, self.b_off, QWidget(), button("Close", self.reject)))
+    def _again(self): self.accept(); self.page.even(self.s.currentData())
+    def _apply(self): v = self.r["volume"]; self.page.set_even(self.r["recipes"]); self.page.m.say(f"Evened {len(self.r['rows'])} sounds. Volume differences went from {v[0]:.1f} to {v[1]:.1f} dB. Undo brings the old sound back."); self.accept()
+    def _off(self): self.page.set_even({q["asset"]: replace(self.page.m.p.assets[q["asset"]].recipe, even_db=0.0, even_tone=[]) for q in self.r["rows"]}); self.page.m.say("Correction removed"); self.accept()
+
+
 class Library(QWidget):
     COLS = ["", "Name", "Type", "Root", "Length", "Format", "Loop"]
 
@@ -689,7 +711,7 @@ class MapPage(QWidget):
         self.c = QComboBox(); self.c.setMinimumWidth(200); self.c.activated.connect(self._pick); self.name = QLineEdit(); self.name.setPlaceholderText("Instrument name"); self.name.setAccessibleName("Instrument name"); self.name.editingFinished.connect(self._rename)
         self.b_new = button("New from selected", lambda: self.new(False), True, "Uses the sounds selected in the library, split by root note"); self.b_drum = button("New drum kit", self.drums, tip="Recognises each drum by its name and puts it on its General MIDI key, for channel 10"); self.b_pno = button("New piano", self.piano, tip="Finds pitch and loops, maps the keys, and makes a patch with velocity layers"); self.b_del = button("Delete", self.delete); self.b_exp = button("Export SFZ…", self.export)
         h = row(self.c, self.name, self.b_new, self.b_pno, self.b_drum, self.b_del, self.b_exp, stretch=False); h.setStretch(1, 1); V.addLayout(h); self.v = MapView(); self.v.picked.connect(lambda i: self.t.selectRow(i)); V.addWidget(self.v, 2)
-        self.msg = label("", None, True); V.addWidget(self.msg); self.t = table(["Sound", "Low key", "High key", "Low velocity", "High velocity", "Root", "Loop"], 0); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.itemSelectionChanged.connect(self._sel); self.t.setMinimumHeight(112); V.addWidget(self.t, 3)
+        self.msg = label("", None, True); self.b_even = button("Even out…", self.even, tip="Measures every note's volume and tone, warns about wide gaps, and corrects the notes that stick out"); h = row(self.msg, self.b_even, stretch=False); h.setStretch(0, 1); V.addLayout(h); self.t = table(["Sound", "Low key", "High key", "Low velocity", "High velocity", "Root", "Loop"], 0); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.itemSelectionChanged.connect(self._sel); self.t.setMinimumHeight(112); V.addWidget(self.t, 3)
         self.lo, self.hi = NoteSpin(), NoteSpin(); self.lv, self.hv = QSpinBox(minimum=1, maximum=127), QSpinBox(minimum=1, maximum=127); self.b_z = button("Remove zone", self.rem); w = []
         for q, k, t in ((self.lo, "lo", "Low key"), (self.hi, "hi", "High key"), (self.lv, "lovel", "Low velocity"), (self.hv, "hivel", "High velocity")): q.setKeyboardTracking(False); q.setMinimumWidth(66); q.setAccessibleName(t); q.valueChanged.connect(lambda v, k=k: self._set(k, v)); x = label(t, "muted"); w += [x, q]; q.lab = x
         self.b_add = button("Add selected sounds", self.add); self.c_br = QCheckBox("Harder hits brighter"); self.c_br.setToolTip("Uses the synth's own filter in the Rhythm Set. You hear it on the synth, not in the app."); self.c_br.clicked.connect(self._bright); self.ed = card(row(*w, self.b_z, self.b_add, self.c_br)); V.addWidget(self.ed)
@@ -700,7 +722,7 @@ class MapPage(QWidget):
 
     def enable(self, b):
         n = bool(self.m.lib.ids()); i = self.m.ins
-        self.b_new.setEnabled(b and n); self.b_drum.setEnabled(b and n); self.b_pno.setEnabled(b and n); self.b_del.setEnabled(b and bool(i)); self.b_exp.setEnabled(b and bool(i and i.zones)); self.b_add.setEnabled(b and n and bool(i))
+        self.b_new.setEnabled(b and n); self.b_drum.setEnabled(b and n); self.b_pno.setEnabled(b and n); self.b_even.setEnabled(b and bool(i and i.zones and not i.drum)); self.b_del.setEnabled(b and bool(i)); self.b_exp.setEnabled(b and bool(i and i.zones)); self.b_add.setEnabled(b and n and bool(i))
     def refill(self):
         P, I = self.m.p, self.m.ins; sel = max(0, self.t.currentRow()); self.quiet = True; self.c.clear(); [self.c.addItem(i.name, i.id) for i in P.instruments.values()]; self.c.setCurrentIndex(self.c.findData(I.id) if I else -1); self.name.setText(I.name if I else ""); self.name.setEnabled(bool(I)); self.c.setEnabled(bool(I)); Z = I.zones if I else []; self.t.setRowCount(len(Z)); rows = []
         for i, z in enumerate(Z):
@@ -762,6 +784,16 @@ class MapPage(QWidget):
         for i in r["instruments"]: P.instruments[i.id] = i
         self.m.ins = r["instruments"][0]; self.m.targets.button(3).setChecked(True); self.m.changed(); self.m.wave.reload(True); n, u = len(r["instruments"]), r["unknown"]
         self.m.say(f"Mapped {len(ids)} sounds" + (f" into {n} kits with the same layout, because some drums have several takes" if n > 1 else " to their standard keys") + (f". Not recognised, so placed from E6 up: {', '.join(u[:4])}{' and more' if len(u) > 4 else ''}" if u else ""), WARN if u else MINT)
+    def even(self, amount=1.0):
+        from ..even import plan
+        P, I = self.m.p, copy.deepcopy(self.m.ins); A = {z.asset: copy.deepcopy(P.assets[z.asset]) for z in I.zones}
+        def done(r): self.m.say(f"Compared {len(r['rows'])} sounds"); self.dlg = EvenDialog(self, I.id, r, amount); self.dlg.open()
+        self.m.run(lambda j: plan(P, A, I.zones, amount, j.progress), done, "Comparing the notes", fail=lambda e: self.m.say("Cancelled", WARN) if isinstance(e, InterruptedError) else self.m.error("The notes could not be compared", e), exclusive=True)
+    def set_even(self, recipes):
+        self.m.checkpoint()
+        for k, r in recipes.items():
+            if k in self.m.p.assets: self.m.p.assets[k].recipe = r
+        self.m.changed(); self.m.wave.reload(True)
     def piano(self):
         from ..piano import setup
         ids, P, k = self.m.lib.ids(), self.m.p, 1
@@ -772,7 +804,8 @@ class MapPage(QWidget):
             P.instruments[r["instrument"].id] = r["instrument"]; self.m.ins = r["instrument"]; room = len(P.patches) < 128
             if room: P.patches[r["patch"].id] = r["patch"]; self.m.pat.cur = r["patch"]
             self.last = r; self.m.targets.button(3).setChecked(True); self.m.cur = P.assets.get(self.m.cur.id) if self.m.cur else None; self.m.changed(); self.m.wave.reload(True); n = len(r["assets"]); t = f"Piano ready: {n} sound{'s' * (n != 1)}, " + (f"{r['real_layers']} recorded velocity layers" if r["real_layers"] > 1 else "3 velocity tones from one strength") + (f", {len(r['oneshot'])} without a loop" if r["oneshot"] else "") + ("" if room else ", no patch because the project has 128")
-            more = ([f"used {r['notes']} of {r['found']} notes, the most one card wave holds"] if r["found"] > r["notes"] else []) + ([f"left out {', '.join(r['skipped'][:3])}"] if r["skipped"] else []) + ([f"root taken from the name: {', '.join(r['fixed'][:3])}"] if r["fixed"] else []) + (["only 4 layers fit in a patch"] if r["real_layers"] > 4 else []); self.m.say(t + ("; " + "; ".join(more) if more else ""), WARN if r["skipped"] or r["real_layers"] > 4 else MINT)
+            e = r["even"]; g = e["gaps"]; t += f". Evened: volume differences {e['volume'][0]:.1f} to {e['volume'][1]:.1f} dB" if e["volume"][0] > e["volume"][1] + .1 else ""
+            more = ([f"wide key gaps, see Even out"] if g else []) + ([f"used {r['notes']} of {r['found']} notes, the most one card wave holds"] if r["found"] > r["notes"] else []) + ([f"left out {', '.join(r['skipped'][:3])}"] if r["skipped"] else []) + ([f"root taken from the name: {', '.join(r['fixed'][:3])}"] if r["fixed"] else []) + (["only 4 layers fit in a patch"] if r["real_layers"] > 4 else []); self.m.say(t + ("; " + "; ".join(more) if more else ""), WARN if r["skipped"] or r["real_layers"] > 4 or g else MINT)
         self.m.run(lambda j: setup(P, ids, f"Piano {k}", 3, j.progress), done, "Setting up the piano", fail=lambda e: self.m.say("Cancelled", WARN) if isinstance(e, InterruptedError) else self.m.error("The piano could not be set up", e), exclusive=True)
     def add(self):
         I = self.m.ins; ids = self.m.lib.ids()

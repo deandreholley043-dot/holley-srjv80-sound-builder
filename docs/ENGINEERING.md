@@ -1,4 +1,4 @@
-# Engineering specification, version 0.6.1
+# Engineering specification, version 0.7.0
 
 ## Modules
 
@@ -55,6 +55,13 @@ offered, each moved slightly to avoid a moment when the strings cancel.
 
 `holley/piano.py`: setup, strength order, and root correction. A file name overrides a detected root only when at least three
 notes agree with their names and the detected note is missing or off by whole octaves.
+
+## Evening notes
+
+`holley/even.py`: loudness is A-weighted energy over the first second. Tone is the level of the overtones around ten harmonic
+numbers, so notes are compared overtone by overtone. A robust cubic curve across the keys gives the trend for each. A
+minimum-phase filter removes 80% of a note's tone difference, then gain removes its loudness difference. Each velocity layer has its
+own curve. The values are stored in the recipe (`even_db`, `even_tone`) and applied before looping.
 
 ## Drum kits and Rhythm Sets
 

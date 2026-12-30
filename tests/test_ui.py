@@ -219,3 +219,14 @@ def test_drum_kit_button_channel_ten_and_synth(ui):
     m, s = ui, SimXP30(); m.link.sleep = lambda x: None; m.link.timeout = .4; s.reply = m.link.feed; m.out.port = m.midi.port = type("Port", (), {k: (lambda self, *a: None) for k in ("close_port", "delete", "cancel_callback")})(); m.link._send = m.out.send = s.receive; m._enable()
     ui.goto(ui.pat); ui.wait(); ui.pat.send_kit(); ui.wait(lambda: not ui.busy); assert s.rhythm(rhythm.TEMP)[1][46][0] == 1; d = KitDialog(ui.pat, "x"); assert not d.go.isEnabled(); d.c.setChecked(True); d.s.setValue(2); assert not d.go.isEnabled()
     ui.pat.write_kit_confirmed(2); ui.wait(lambda: not ui.busy); assert s.rhythm(rhythm.user(2))[1][36][0] == 1 and s.errors == [] and not s.rhythm(rhythm.user(1))[1][36][0]
+
+
+def test_even_out_window(ui, tmp_path):
+    from .test_piano import strike, R
+    from holley.wavio import write_wav
+    ids = []
+    for m in range(40, 90, 7): f = tmp_path / "x.wav"; write_wav(f, strike(m, 2, .7) * (.7 if m == 61 else .2), R, 24, root=m); ids.append(ui.p.import_wav(f, f"N{m}").id)
+    from holley.project import Instrument, Zone
+    ui.p.instruments["e"] = I = Instrument("e", "E", [Zone(k, m - 3, m + 3) for k, m in zip(ids, range(40, 90, 7))]); ui.ins = I; ui.changed(); ui.goto(ui.map); ui.wait(); before = [ui.p.assets[k].recipe for k in ids]
+    ui.map.b_even.click(); ui.wait(lambda: not ui.busy, 60); ui.wait(); d = ui.map.dlg; assert d.t.rowCount() == 8 and d.b_ok.isEnabled() and not d.b_off.isEnabled() and "Wide key gaps" in d.warn.text(); d.b_ok.click(); ui.wait(); assert ui.p.assets[ids[3]].recipe.even_db < -4
+    ui.map.even(.5); ui.wait(lambda: not ui.busy, 60); ui.wait(); d = ui.map.dlg; assert d.b_off.isEnabled(); d.b_off.click(); ui.wait(); assert all(not ui.p.assets[k].recipe.even_db and not ui.p.assets[k].recipe.even_tone for k in ids); ui.undo(); ui.undo(); ui.wait(); assert [ui.p.assets[k].recipe for k in ids] == before

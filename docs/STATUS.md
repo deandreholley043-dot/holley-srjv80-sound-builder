@@ -1,6 +1,6 @@
 # Status against the handoff specification
 
-Version 0.6.1: stages 1 and 3, with the four-tone patch editor. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
+Version 0.7.0: stages 1 and 3, with the four-tone patch editor. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
 
 ## Functional requirements
 
@@ -34,7 +34,7 @@ Version 0.6.1: stages 1 and 3, with the four-tone patch editor. Stage order is n
 | G3 Storage and ROM | Software tests pass, including limits, damage and swapped keys. Encoder signal-to-noise on a 107-sound synthetic test: worst 44 dB, median 52 dB. The 45 dB goal is missed by some bright or noisy sounds. |
 | G4 Hardware | NOT TESTED on any synthesizer. |
 | G5 Cross-platform | Linux: built and self-tested on Ubuntu 24.04; Mint NOT TESTED. Windows and macOS: NOT BUILT until the GitHub workflow runs. GitHub tests on Windows Server 2025, not Windows 11. |
-| G6 Safe release | One hardware write exists: USER patches, after a confirmation and a checked backup. No flash commands exist. |
+| G6 Safe release | Two hardware writes exist: USER patches and USER rhythm sets, after a confirmation and a checked backup. No flash commands exist. |
 
 macOS is planned as one DMG per CPU type, ad-hoc signed and not notarized. The Windows EXE is unsigned.
 

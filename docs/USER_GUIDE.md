@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.6.1. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.7.0. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -35,6 +35,16 @@ Put the strength in the file name, such as `C4 soft` and `C4 hard`, or `pp`, `mf
 the app orders them by loudness. One card wave holds 16 samples, so from a bigger set the app keeps 16 evenly spread notes.
 
 To make velocity layers in any other patch, use a tone's **⋯** button, then **Make velocity layers from this tone**.
+
+**Even out.** New piano also evens the notes. For any instrument with at least five notes per layer, choose **Even out…** on the
+same page. The app compares each note with the smooth trend across the keyboard and corrects its volume and overtone balance.
+It also starts late strikes on time.
+
+- **It can fix:** notes that are too loud, too soft, too dull or too bright.
+- **It cannot fix:** wide gaps between recorded notes, distortion, buzzes, room noise or a different piano. Wide gaps are listed with
+  the notes to record.
+- Correction is limited to 9 dB of volume, 9 dB of tone cut and 6 dB of tone boost, because more would raise noise.
+- Choose **Light correction** to keep more of the piano's own character, or **Remove correction** to undo it later.
 
 **How the piano loop works.** A piano note never holds still, so repeating a piece of it pumps or changes tone. The app
 keeps the real strike and early decay, then blends into a steady tone made from that note's own overtones. The fade-out

@@ -1,12 +1,13 @@
 """Non-destructive edit recipe: same original + same recipe = same bytes."""
 from __future__ import annotations
-from dataclasses import dataclass, asdict, fields
+from dataclasses import dataclass, asdict, field, fields
 from fractions import Fraction
-import hashlib, json
+import hashlib, json, math
 from functools import lru_cache
 import numpy as np
 from scipy import signal
 from . import DSP_VERSION
+from .even import CENTRES, apply as even_out
 from .pianoloop import render_tail
 from .loopstyles import crossfade_loop, bake_forward, ONESHOT, STYLES
 
@@ -33,6 +34,8 @@ class Recipe:
     root: int = 60
     cents: float = 0.0             # recording is this many cents above root
     pitched: bool = True
+    even_db: float = 0.0           # set by Even out: this note against its neighbours
+    even_tone: list = field(default_factory=list)   # dB at even.CENTRES, empty = none
 
     def to_dict(self): return asdict(self)
 
@@ -40,6 +43,7 @@ class Recipe:
     def from_dict(cls, d):
         names = {f.name for f in fields(cls)}; r = cls(**{k: v for k, v in d.items() if k in names})
         if r.loop_style not in STYLES: raise ValueError(f"Unknown loop style {r.loop_style!r}")
+        if len(r.even_tone) not in (0, len(CENTRES)) or not all(math.isfinite(v) and abs(v) <= 24 for v in [r.even_db, *r.even_tone]): raise ValueError("Bad evening values")
         return r
 
     def key(self, sha: str) -> str:
@@ -93,6 +97,7 @@ def render(x, src: int, r: Recipe, crossfade=True):
             if head: y[:n] *= ramp
             else: y[-n:] *= ramp[::-1]
     y = resample(y, src, out_rate(r, src))
+    if r.even_db or r.even_tone: y = even_out(y, out_rate(r, src), r.even_db, r.even_tone)
     if r.tail: y = render_tail(y, out_rate(r, src), r.loop_start, min(r.loop_end, len(y)), int(r.crossfade_ms / 1000 * out_rate(r, src)), r.f0)
     elif crossfade and r.crossfade_ms and r.looped and r.loop_style != "piano":
         le = min(r.loop_end, len(y))
