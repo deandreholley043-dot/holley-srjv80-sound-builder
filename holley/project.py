@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from . import __version__, DSP_VERSION
 from .wavio import read_wav
+from . import fx as rack
 from .recipe import Recipe, render, publish_audio, out_rate, rendered_frames
 from .loopstyles import STYLES
 from .analysis import analyze, levels
@@ -241,8 +242,11 @@ class Project:
         r = recipe or a.recipe; return self._cached(r.key(a.sha256), lambda: render(self.original(a), a.rate, r).copy())
 
     def find_loops(self, a: Asset, recipe: Recipe | None = None, kind=None, crossfade_ms=25.0):
+        r = recipe or a.recipe; L = [self._moving(l, r, out_rate(r, a.rate)) for l in self._find_loops(a, r, kind, crossfade_ms)]; return sorted(L, key=lambda l: not l.passed)
+
+    def _find_loops(self, a: Asset, recipe: Recipe | None = None, kind=None, crossfade_ms=25.0):
         r = Recipe.from_dict((recipe or a.recipe).to_dict()); r.crossfade_ms = 0
-        y = self.processed(a, r); f0 = a.analysis["pitch"]["f0"] if a.analysis["pitch"]["pitched"] else None
+        y = self.processed(a, r); f0 = a.analysis["pitch"]["f0"] * 2 ** (rack.moved(r.fx) / 12) if a.analysis["pitch"]["pitched"] else None
         rate, k = out_rate(r, a.rate), kind or a.sound_kind
         if k in ("bell", "struck"): return []                              # its own ending is already there; a loop would only cut it off
         old = smartloop.find(y, rate, k, f0, crossfade_ms=crossfade_ms, curve=r.crossfade_curve)
@@ -261,6 +265,14 @@ class Project:
         d = Recipe.from_dict(r.to_dict()); d.crossfade_ms = 0; rate = out_rate(r, a.rate); return pianoloop.decay(self.processed(a, d), rate, r.loop_start)
 
     def check_loop(self, a: Asset, recipe: Recipe | None = None):
+        r = recipe or a.recipe; l = self._check_loop(a, r); return self._moving(l, r, out_rate(r, a.rate)) if l else l
+
+    @staticmethod
+    def _moving(l, r: Recipe, rate):
+        if rack.drift(r.fx, l.start / rate, l.end / rate) > .5: l.failures = [*l.failures, "the filter is still moving inside the loop"]; l.passed = False
+        return l
+
+    def _check_loop(self, a: Asset, recipe: Recipe | None = None):
         r = recipe or a.recipe
         if not r.looped: return None
         y = self.processed(a, r); rate = out_rate(r, a.rate); p = a.analysis["pitch"]
@@ -270,7 +282,7 @@ class Project:
             l = smartloop.measure(b, rate, *loop, None, False, smartloop.POLICY["strings"]); l.metrics["seam"] = padloop.seam(b, rate, *loop)
             l.failures = [f for f in l.failures if f not in ("tone changes across the loop", "level changes across the loop")] + (["the return is noticeable"] if l.metrics["seam"] > 1.5 else []); l.passed = not l.failures; return l
         if r.loop_style not in ("pingpong", "reverse", "reverse_pingpong"):
-            return smartloop.measure(b, rate, *loop, rate / p["f0"] if tonal else None, tonal,
+            return smartloop.measure(b, rate, *loop, rate / p["f0"] / 2 ** (rack.moved(r.fx) / 12) if tonal else None, tonal,
                                      smartloop.POLICY.get(a.sound_kind))
         return smartloop.measure(b, rate, *loop, None, False, smartloop.POLICY.get(a.sound_kind))
 

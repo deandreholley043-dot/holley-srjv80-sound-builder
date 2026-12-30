@@ -20,6 +20,7 @@ from . import theme
 from .theme import MINT, ERR, WARN, MUTED, TEXT
 from .cardpage import CardPage
 from .patchpage import PatchPage
+from .fxpage import FxPage
 from .layerpage import LayerPage
 from .widgets import WaveView, SeamView, SpectrumView, MapView, Piano
 
@@ -121,8 +122,8 @@ class Main(QMainWindow):
         V.addLayout(row(label("Holley SR-JV80 Sound Builder", "title"), self.l_proj, QWidget(), stretch=False)); top = V.itemAt(0).layout(); top.setStretch(2, 1)
         for w in (self.b_undo, self.b_redo, self.b_file, self.b_keys): top.addWidget(w)
         mid = QHBoxLayout(); mid.setSpacing(14); V.addLayout(mid, 1); self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setFixedWidth(190); self.nav.setAccessibleName("Pages"); mid.addWidget(self.nav)
-        self.stack = QStackedWidget(); mid.addWidget(self.stack, 1); self.lib, self.wave, self.map, self.sett = Library(self), WavePage(self), MapPage(self), SettingsPage(self); self.rom = CardPage(self); self.pat = PatchPage(self); self.lay = LayerPage(self)
-        for t, w in (("Sample library", self.lib), ("Wave & pitch analyzer", self.wave), ("Combine two sounds", self.lay), ("Multisample mapping", self.map), ("ROM build & capacity", self.rom), ("Four-tone patch editor", self.pat), ("Settings & QA", self.sett)):
+        self.stack = QStackedWidget(); mid.addWidget(self.stack, 1); self.lib, self.wave, self.map, self.sett = Library(self), WavePage(self), MapPage(self), SettingsPage(self); self.rom = CardPage(self); self.pat = PatchPage(self); self.lay = LayerPage(self); self.fxp = FxPage(self)
+        for t, w in (("Sample library", self.lib), ("Wave & pitch analyzer", self.wave), ("Dry effects", self.fxp), ("Combine two sounds", self.lay), ("Multisample mapping", self.map), ("ROM build & capacity", self.rom), ("Four-tone patch editor", self.pat), ("Settings & QA", self.sett)):
             self.nav.addItem(t); w.setObjectName("page"); self.stack.addWidget(w)
         self.nav.currentRowChanged.connect(self._page)
         # keyboard dock
@@ -136,7 +137,7 @@ class Main(QMainWindow):
         self.c_match = QCheckBox("Match"); self.c_match.setAccessibleName("Match levels"); self.c_match.setToolTip("Play every target at the same loudness for a fair comparison"); self.c_match.toggled.connect(lambda _: self.audition())
         self.b_sus = QPushButton("Sustain"); self.b_sus.setCheckable(True); self.b_sus.toggled.connect(self.engine.sustain); self.l_note = label("", "muted"); self.l_note.setMinimumWidth(70)
         d.addLayout(row(label("Play", "muted"), *tb, QWidget(), self.l_note, self.l_vel, self.vel, label("Volume", "muted"), self.vol, self.c_match, self.b_sus, button("Stop", self.stop_notes, tip="Fade out all notes (Esc)"), button("Panic", self.panic, tip="Cut all sound at once"), stretch=False, space=7))
-        d.itemAt(0).layout().setStretch(5, 1); self.piano = Piano(); self.piano.note_on.connect(lambda n: self.play(n, "ui")); self.piano.note_off.connect(lambda n: self.note_off(n, "ui"))
+        d.itemAt(0).layout().setStretch(6, 1); self.piano = Piano(); self.piano.note_on.connect(lambda n: self.play(n, "ui")); self.piano.note_off.connect(lambda n: self.note_off(n, "ui"))
         lo, hi = button("◀", lambda: self.piano.shift(-1), tip="Lower octave"), button("▶", lambda: self.piano.shift(1), tip="Higher octave")
         for b, n in ((lo, "Lower octave"), (hi, "Higher octave")): b.setFixedSize(34, 104); b.setAccessibleName(n); b.setStyleSheet("padding:0")
         d.addLayout(row(lo, self.piano, hi, stretch=False, space=5)); V.addWidget(self.dock)
@@ -171,11 +172,11 @@ class Main(QMainWindow):
     def _cancel(self):
         if self.busy: self.busy.cancel = True; self.say("Cancelling…", WARN)
     def _enable(self):
-        b = self.busy is None; self.b_undo.setEnabled(b and bool(self.undo_)); self.b_redo.setEnabled(b and bool(self.redo_)); self.b_file.setEnabled(b); self.lib.enable(b); self.map.enable(b); self.rom.enable(b); self.pat.enable(b); self.lay.enable(b)
+        b = self.busy is None; self.b_undo.setEnabled(b and bool(self.undo_)); self.b_redo.setEnabled(b and bool(self.redo_)); self.b_file.setEnabled(b); self.lib.enable(b); self.map.enable(b); self.rom.enable(b); self.pat.enable(b); self.lay.enable(b); self.fxp.enable(b)
 
     # ---------------------------------------------------------------- project
     def use_project(self, p):
-        self.panic(); self.p = p; self.cur = self.ins = None; self.undo_.clear(); self.redo_.clear(); self.targets.button(1).setChecked(True); self.rom.reset(); self.l_proj.setText(p.name); self.piano.clear()
+        self.fxp.commit(); self.panic(); self.p = p; self.cur = self.ins = None; self.undo_.clear(); self.redo_.clear(); self.targets.button(1).setChecked(True); self.rom.reset(); self.l_proj.setText(p.name); self.piano.clear()
         self.ins = next(iter(p.instruments.values()), None); self.st.setValue("last_project", str(p.folder))
         with QSignalBlocker(self.b_keys): self.b_keys.setChecked(bool(p.settings.get("keyboard", True)))
         self._keyboard_ui(); self.refresh(); self._enable(); self.nav.setCurrentRow(0); ids = list(p.assets)
@@ -214,8 +215,8 @@ class Main(QMainWindow):
         for i in I: self.p.instruments[i.id] = i
         self.ins = self.p.instruments.get(self.ins.id if self.ins else "") or next(iter(self.p.instruments.values()), None)
         self.changed(); self.select(self.cur.id if self.cur and self.cur.id in self.p.assets else next(iter(self.p.assets), None))
-    def undo(self): self._swap(self.undo_, self.redo_)
-    def redo(self): self._swap(self.redo_, self.undo_)
+    def undo(self): self.fxp.commit(); self._swap(self.undo_, self.redo_)
+    def redo(self): self.fxp.commit(); self._swap(self.redo_, self.undo_)
 
     def edit(self, a, state=None, **k):
         """Change recipe fields of one sound."""
@@ -227,19 +228,20 @@ class Main(QMainWindow):
         if state: a.loop_state = state
         self.changed(); self.wave.reload(True)
 
-    def refresh(self): self.lib.refill(); self.map.refill(); self.rom.refill(); self.pat.refill(); self.lay.refill()
+    def refresh(self): self.lib.refill(); self.map.refill(); self.rom.refill(); self.pat.refill(); self.lay.refill(); self.fxp.refill()
     def select(self, aid):
-        self.cur = self.p.assets.get(aid) if aid else None; self.lib.show_detail(); self.wave.reload(); self._enable()
+        self.fxp.commit(); self.cur = self.p.assets.get(aid) if aid else None; self.lib.show_detail(); self.wave.reload(); self.fxp.refill(); self._enable()
         if self.cur and self.cur.recipe.pitched: self.piano.reveal(self.cur.recipe.root)
         self.audition()
     def _page(self, i):
-        self.stack.setCurrentIndex(i)
+        self.fxp.commit(); self.stack.setCurrentIndex(i)
         w = self.stack.currentWidget()
         if w is self.map and self.ins and self.ins.zones: self.targets.button(3).setChecked(True); self.audition()
-        elif w in (self.lib, self.wave) and self.targets.checkedId() in (3, 4): self.targets.button(1).setChecked(True); self.audition()
+        elif w in (self.lib, self.wave, self.fxp) and self.targets.checkedId() in (3, 4): self.targets.button(1).setChecked(True); self.audition()
         if w is self.rom: self.rom.shown()
+        if w is self.fxp: self.fxp.shown()
         if w is self.lay: self.lay.shown()
-        elif w is self.pat or getattr(self, "_was", None) in (self.lay, self.pat): self.audition()
+        elif w is self.pat or getattr(self, "_was", None) in (self.lay, self.pat, self.fxp) or w is self.fxp: self.audition()
         if w is self.sett: self.sett.fill()
         self._was = w
 
@@ -254,7 +256,9 @@ class Main(QMainWindow):
         rev = self._aud = getattr(self, "_aud", 0) + 1; cur = replace(a.recipe) if a else None
         rec = {k: replace(v.recipe) for k, v in p.assets.items()}
         self.piano.root = a.recipe.root if a and a.recipe.pitched and tgt not in ("instrument", "card") else None
-        page = self.stack.currentWidget(); own = page is self.lay or page is self.pat; pz = self.pat.audio_zones() if page is self.pat else []
+        page = self.stack.currentWidget()
+        if page is self.fxp: match = match or self.fxp.match.isChecked(); cur = self.fxp.heard(cur, a) if a else None
+        own = page is self.lay or page is self.pat; pz = self.pat.audio_zones() if page is self.pat else []
         for b in self.targets.buttons(): b.setEnabled(not own and (b.key != "card" or self.rom.ready()))
         if own: self.piano.root = None
         self.piano.zones = {k for z in pz for k in range(z[0], z[1] + 1)} if pz else None if own else {k for z in ins.zones for k in range(z.lo, z.hi + 1)} if tgt == "instrument" and ins else None; self.piano.update()
@@ -372,6 +376,7 @@ class Main(QMainWindow):
         if e.mimeData().hasUrls(): e.acceptProposedAction()
     def dropEvent(self, e): self.lib.import_paths([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
     def closeEvent(self, e):
+        self.fxp.commit()
         if self.busy: self.busy.cancel = True
         if not self.save() and QMessageBox.question(self, APP_NAME, "The project could not be saved. Close anyway and lose recent changes?") != QMessageBox.Yes: e.ignore(); return
         QApplication.instance().removeEventFilter(self); self.t_ui.stop(); self.engine.close(); self.keys_out and self._silence(); self.midi.close(); self.out.close(); QThreadPool.globalInstance().waitForDone(5000); e.accept()
@@ -685,7 +690,8 @@ class WavePage(QWidget):
         a = self.m.cur
         if self.quiet or not a or a.kind == self.kind.currentData(): return
         self.m.checkpoint(); a.kind = self.kind.currentData(); self.m.changed(False); self.reload(True)
-    def _usedet(self): p = self.m.cur.analysis["pitch"]; self.m.edit(self.m.cur, root=p["midi"], cents=round(p["cents"], 1), pitched=True)
+    def _usedet(self):
+        a = self.m.cur; p = a.analysis["pitch"]; d = a.recipe.fx; self.m.edit(a, root=p["midi"], cents=round(p["cents"], 1), pitched=True, **({"fx": {**d, "rooted": 0.0}} if d else {}))
     def _zoomloop(self):
         if self.w.x is not None and self.w.mode == "loop": self.w.show_range(self.w.a, self.w.b)
 

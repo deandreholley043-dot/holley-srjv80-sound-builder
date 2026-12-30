@@ -1,15 +1,16 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.8.0. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.9.0. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
 1. **Sample library:** import WAV or SFZ files. Your originals are copied and never changed.
 2. **Wave & pitch analyzer:** set the root note and choose a loop.
-3. **Combine two sounds** (optional): blend two sounds into one new WAV.
-4. **Multisample mapping:** place sounds on keys and velocities, and tick each instrument for the card.
-5. **ROM build & capacity:** build the BIN. It is only saved after a full read-back check.
-6. **Four-tone patch editor:** choose **Make from instruments**, edit, then **Export package**.
+3. **Dry effects** (optional): shape the sound with filters, EQ and color.
+4. **Combine two sounds** (optional): blend two sounds into one new WAV.
+5. **Multisample mapping:** place sounds on keys and velocities, and tick each instrument for the card.
+6. **ROM build & capacity:** build the BIN. It is only saved after a full read-back check.
+7. **Four-tone patch editor:** choose **Make from instruments**, edit, then **Export package**.
 
 ## Sample layering and four tones are different things
 
@@ -109,6 +110,49 @@ The recorded release is not used; the synth's own release takes over.
 - Hold the key for 6 to 10 seconds when you sample. A longer hold gives a longer loop, and a loop under a second can flutter.
 - Record one steady note without a sweep, or let the sweep finish first. A sound that never settles is left whole.
 - Card samples are mono, so a very wide pad loses width. The synth's chorus brings some back.
+
+## Dry effects
+
+Select a sound and open **Dry effects**. The rack runs from top to bottom: an equalizer and up to eight effects.
+
+- **Add effect** opens the list. The arrows change the order. The check mark switches one effect off without losing its settings.
+- **Mix** blends an effect with the sound before it. **Output** sets its level.
+- **With effects / Without** compares the two. **Same loudness** keeps the comparison fair and never changes the export.
+- The graphs are measured from the real sound and the real effect.
+- **Save preset** keeps a rack. **Apply to** copies it to the selected sounds, a whole instrument or the project, then rechecks every loop.
+
+Your recording is never changed, and everything on this page may go on a card. Chorus, reverb and delay are not here on purpose: the synth
+adds those itself.
+
+### The five Curtis-derived filters
+
+| Filter | Character | Good for |
+| --- | --- | --- |
+| 3320 type | Clean and firm; the low end thins out as resonance rises | Brass, drums, classic synths |
+| 3328 type | You choose how much low end stays | Soft ensembles, old samplers |
+| 3350 type | Two separate filters | Vocal and moving pads |
+| 3372 type | The low end stays | Big pads and sweeps |
+| 3396 type | Half the low end is given back, so the level stays even | Keys |
+
+They are modelled on published descriptions of the Curtis chips. They are not measured copies of the chips.
+
+**Clean** adds no distortion. **Driven** overloads inside the filter; use **Drive** to push it.
+
+### Filter sweeps and loops
+
+If a sweep is still moving inside the loop, the tone jumps back on every repeat. The page warns you. **Fit sweep before loop** speeds the sweep up
+so it ends where the loop begins.
+
+For a slow sweep on a held note, use the filter in the **Four-tone patch editor** instead. The synth then sweeps for as long as you hold the key,
+and the sample takes less room on the card.
+
+### Tips
+
+- Old 8-bit color adds noise to quiet, dark sounds. Lower **Mix** or use **12-bit**.
+- If the page says the sound is too loud, lower an **Output**.
+- After a pitch shift, **Move the root too** keeps the keyboard in tune.
+- Choose **Drums and hits** in the pitch effects for percussion.
+- Stereo effects are for WAV export. Card sounds are mono.
 
 ## Bells, pianos and other sounds that end by themselves
 

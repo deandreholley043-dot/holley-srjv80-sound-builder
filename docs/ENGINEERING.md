@@ -1,4 +1,4 @@
-# Engineering specification, version 0.8.0
+# Engineering specification, version 0.9.0
 
 ## Modules
 
@@ -10,6 +10,7 @@
 | `holley/patch/model.py` | Patch object, templates, linking tones to card waves |
 | `holley/midi/link.py` | Identify, read, back up, send, live edit, protected write |
 | `holley/midi/sim.py` | Simulated XP-30 for tests and the self-test. It rejects bad packets |
+| `holley/fx/` | Dry effects. `catalog.py` is the only list of effects, controls and limits |
 | `holley/layer.py` | Prints two sounds into one WAV |
 | `holley/ui/patchpage.py`, `holley/ui/layerpage.py` | Interface only |
 
@@ -89,7 +90,47 @@ wave's own pitch, and long no-sustain envelope stages let the wave ring to its e
 
 `project.json` gained `settings.profile` and, on combined sounds, `layer`. Projects from 0.3.0 open unchanged.
 
+A sound's recipe may hold `fx`: the equalizer and up to eight ordered effects. Older projects open unchanged. Racks are validated on load:
+unknown effects and broken numbers are refused, out-of-range numbers are pulled in.
+
+## Dry effects
+
+The rack runs after trim, gain, fades, resampling and evening, and before loops, so loops are always built and checked on the processed sound.
+Card builds run the same rack at 32 kHz mono. An inactive rack returns the same array, not a copy. Dither uses a fixed seed derived from the effect
+and its position. The layer feature uses each side's processed sound, so Wave A and Wave B have their own racks, and the printed result can
+have a third one.
+
+### What is known about the chips, and what is a design choice
+
+| Type | Found in published sources | Chosen by us |
+| --- | --- | --- |
+| 3320 | Four separate stages plus a resonance amplifier, usable as low, high, band and all-pass [1]. Passband distortion about 0.1 %, mostly second harmonic, on a clone's data sheet as quoted by another project [2] | Resonance curve, clipping knee, overload in the feedback path |
+| 3328 | 24 dB low-pass. Level against resonance can be tailored [3]. The 12 dB to none range comes from the handoff document | Distortion (none published that we could read), resonance curve, 50 % default |
+| 3350 | Two separate two-pole filters. Exponential frequency and Q. One input holds the passband steady, another holds the peak steady. Read from a poor scan [4] | Overload at the input only |
+| 3372 | 24 dB low-pass, constant loudness as resonance changes, no feedback inside the stages [5] | 90 % low-end compensation; distortion taken from the 3379 |
+| 3396 | Four identical stages in a loop. Measurements of a Matrix-1000 follow the ideal formula once a resonance-dependent gain is removed [6] | Gain law and distortion taken from the 3379: the passband falls 6 dB instead of 12, and 360 mV peak to peak gives 1 % distortion [7] |
+
+The data sheets for the 3328, 3372 and 3396 were found only as scans without readable text, so their numbers were not checked directly. Do not
+describe these filters as exact chip emulations.
+
+1. electricdruid.net, reconfigurable filters and CEM3320 designs. 2. github.com/wiz4rd-de/PolySub issue 26 (search summary only; the page could
+not be opened). 3. Electric Druid and Super Synthesis product pages. 4. sandsoftwaresound.net, CEM3350 scan. 5. Erica Synths AS3372E and
+everything2 summaries of the CEM3372 sheet. 6. ob1000.blogspot.com, July 2012. 7. buchty.net, CEM3378/3379 data sheet.
+
+### Filter math
+
+Trapezoidal one-pole stages in a zero-delay loop. Clean and still: closed-form poles, run as second-order sections. Moving or driven: solved for
+every sample. One unknown per sample has one root, and Newton's method approaches it from one side. Driven mode runs at 4 times the
+rate by default. The displayed cutoff is the -3 dB point at the current resonance, relative to the low end. Full scale is mapped so that a sine at
+-6 dBFS gives about 1 % distortion in the 3372 and 3396 types.
+
+### Limits
+
+- Pitch effects are a phase vocoder with locked peaks and restarts at attacks. Long shifts of complex sounds can smear.
+- Driven filters are slower: five seconds of 44.1 kHz mono sound took about 0.6 seconds on the build machine.
+- A loop fails the check when the cutoff differs by more than half an octave between its start and end.
+
 ## Not built
 
-EQ, sample effects, 8 and 12-bit modes, Curtis filters, spectral morphing and WAV-only chorus, reverb and delay. See
+Spectral morphing and WAV-only chorus, reverb and delay. See
 [STATUS.md](STATUS.md).

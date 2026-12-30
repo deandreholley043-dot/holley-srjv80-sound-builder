@@ -1,6 +1,6 @@
 # Holley SR-JV80 Sound Builder
 
-Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.8.0 evens out pianos.
+Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.9.0 adds dry effects.
 
 ## What works now
 
@@ -15,6 +15,7 @@ Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. V
 - Four-tone patch editor: four panels side by side, draggable envelopes, mute, solo, copy, and editing several tones at once.
 - MIDI: identify the synth, get and back up patches, live edit, and write to USER memory after a confirmation and backup.
 - Combine two sounds into one new WAV for the card.
+- Dry effects: equalizer, 27 effects, 8-bit and 12-bit color and five Curtis-derived filters, in any order, with presets.
 - New drum kit: recognises drums by name, puts them on General MIDI keys, and exports a Rhythm Set for channel 10.
 - Even out: corrects notes whose volume or tone sticks out, and warns about wide key gaps.
 - New piano: finds the pitch, loops each note, maps the keys and makes velocity layers in one step.
@@ -23,7 +24,7 @@ Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. V
 
 **Card images pass every software check but have not been tested on a synthesizer yet.** See [docs/CARD_FORMAT.md](docs/CARD_FORMAT.md).
 
-Not built yet: morphing, EQ, sample effects, Curtis filters.
+Not built yet: morphing, and WAV-only chorus, reverb and delay.
 See the [user guide](docs/USER_GUIDE.md), [engineering specification](docs/ENGINEERING.md), [test report](docs/TEST_REPORT.md), and [docs/STATUS.md](docs/STATUS.md) for every requirement.
 
 ## Get the Windows app
@@ -58,6 +59,7 @@ To build it on your own PC instead, install 64-bit Python 3.12 and run this in P
 | --- | --- |
 | `holley/` | App code: `wavio`, `analysis`, `smartloop`, `loopstyles`, `recipe`, `project`, `sfz`, `engine` |
 | `holley/card/` | Card images: `encode` and `image` write, `reader` checks |
+| `holley/fx/` | Dry effects: `catalog` lists them, `filters`, `color`, `level` and `pitch` do the work |
 | `holley/patch/`, `holley/midi/` | Patches, synth models, SysEx and the MIDI link |
 | `holley/ui/` | Interface only; no audio processing |
 | `tests/` | Automated tests |

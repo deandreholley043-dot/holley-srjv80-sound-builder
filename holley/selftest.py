@@ -39,9 +39,14 @@ def checks(progress=lambda i, n: True):
         from .midi.sim import pair; from .patch import syx; from .patch.params import blank_common, blank_tone
         l, s, _ = pair(); c, t = blank_common("Self test"), [blank_tone() for _ in range(4)]; t[1][0x51] = 40; assert l.identify()[0][0].key == "xp30"; l.send_temp(c, t); assert l.read_patch() == (c, t)
         l.write_user([(c, t)], 9, T / "old.syx", True); assert s.patch(syx.user(8)) == (c, t) and not s.errors; return "simulated XP-30 only"
+    def effects():
+        from . import fx
+        x = np.sin(2 * np.pi * 220 * np.arange(16000) / 32000)[:, None] * .5; assert len(fx.THE_27) == 27 and fx.apply(x, 32000, fx.rack(fx.new_slot("tube", on=False))) is x
+        for k in fx.ALL: y = fx.run_slot(x, 32000, fx.new_slot(k)); assert np.isfinite(y).all() and np.array_equal(y, fx.run_slot(x, 32000, fx.new_slot(k)))
+        f, y = fx.response([fx.new_slot("cem3372", cutoff=1000, res=0)], None, 32000, 32768); d = float(np.interp(1000, f, y)); assert abs(d + 3.01) < .1; return f"{len(fx.ALL)} effects repeat exactly; filter {d:.2f} dB at its cutoff"
     def drivers():
         import sounddevice as sd, rtmidi; return f"{sd.get_portaudio_version()[1].split(',')[0]}, {len(Engine.devices())} outputs, {len(MidiIn.ports())} MIDI inputs"
-    T_ = [("Import and pitch detection", imp), ("Smart Loop", loop), ("WAV and SFZ export", export), ("Playback engine", play), ("Project storage", store), ("Card image build and decode", card), ("XP-30 patches and export package", package), ("Synthesizer messages", synth), ("Audio and MIDI libraries", drivers)]
+    T_ = [("Import and pitch detection", imp), ("Smart Loop", loop), ("WAV and SFZ export", export), ("Playback engine", play), ("Project storage", store), ("Dry effects", effects), ("Card image build and decode", card), ("XP-30 patches and export package", package), ("Synthesizer messages", synth), ("Audio and MIDI libraries", drivers)]
     for i, (n, f) in enumerate(T_):
         if not progress(i, len(T_)): break
         try: out.append((n, True, f()))

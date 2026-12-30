@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 from .. import __version__, smartloop
+from .. import fx as rack
 from ..analysis import note_name, pitch as find_pitch, db
 from ..recipe import Recipe, carry_loop, publish_audio, render
 from ..loopstyles import ONESHOT, STYLES
@@ -244,7 +245,7 @@ def verify(p, d, card, issues, step=lambda i: True, instruments=None):
     if [list(map(list, (c, *t))) for c, t in card.patches] != [list(map(list, (c, *t))) for c, t in d["patches"]]: bad("Card", "the stored patches did not read back exactly")
     for i, (q, s) in enumerate(zip(d["preps"], card.samples)):
         if not step(i): raise InterruptedError("Cancelled")
-        v = card.decode(s); t = q.x * FULL; row = dict(name=q.name, frames=s.frames, bytes=-(-s.frames // 32) * 32, gain_db=round(q.gain_db, 2), root=note_name(s.root), tune_cents=round((s.fine - 1024) / 10.24, 1), mode=reader.MODES[s.mode], start=f"{s.start:06X}", loop_start=f"{s.loop:06X}", end=f"{s.end:06X}", block=(s.start >> 20) + 1)
+        v = card.decode(s); t = q.x * FULL; row = dict(name=q.name, effects=rack.describe(p.assets[q.asset].recipe.fx), frames=s.frames, bytes=-(-s.frames // 32) * 32, gain_db=round(q.gain_db, 2), root=note_name(s.root), tune_cents=round((s.fine - 1024) / 10.24, 1), mode=reader.MODES[s.mode], start=f"{s.start:06X}", loop_start=f"{s.loop:06X}", end=f"{s.end:06X}", block=(s.start >> 20) + 1)
         if s.start >> 20 != s.end >> 20 or s.start & 0xFFFFF < image.HEAD or s.start % 32: bad(q.name, "the sound is not placed inside one block")
         if len(v) != len(t): bad(q.name, "wrong length"); continue
         err = v - t; m = slice(0, max(1, len(t) - 320)) if q.loop else slice(None); n = float((err[m] ** 2).mean()); sp = float((t[m] ** 2).mean())
@@ -270,8 +271,10 @@ def verify(p, d, card, issues, step=lambda i: True, instruments=None):
             want = q.expected
             if f["f0"]:
                 a4 = p.settings["a4"]; got = 69 + 12 * math.log2(f["f0"] / a4); off = (got - s.pitch) * 100; row["tuning_error_cents"] = round(off, 1)
-                src = p.assets[q.asset].analysis["pitch"]; meant = (69 + 12 * math.log2(src.get("yin", src["f0"]) / a4) - want) * 100      # the user may have detuned on purpose
-                if abs(off - meant) > 8: issues.append(Issue("warning", q.name, f"Tuning measured on the card differs from the original by {off - meant:+.0f} cents. Check it by ear."))
+                src = p.assets[q.asset].analysis["pitch"]; meant = (69 + 12 * math.log2(src.get("yin", src["f0"]) / a4) - want + rack.moved(p.assets[q.asset].recipe.fx)) * 100      # the user may have detuned on purpose
+                if any(s_["fx"] in ("octave", "harmonizer") for s_ in rack.sounding(p.assets[q.asset].recipe.fx).get("slots", [])): meant = off      # added notes hide the main one from the pitch check
+                gap = (off - meant + 600) % 1200 - 600      # the detector may pick another octave of a rich sound; the stored root itself is checked exactly below
+                if abs(gap) > 8: issues.append(Issue("warning", q.name, f"Tuning measured on the card differs from the original by {gap:+.0f} cents. Check it by ear."))
             if abs(s.pitch - want) > .002: bad(q.name, "the root or tuning changed")
         rows.append(row)
     for w, (u, cw) in enumerate(zip(d["use"], card.waves)):
