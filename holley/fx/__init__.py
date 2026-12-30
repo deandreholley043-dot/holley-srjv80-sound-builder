@@ -80,12 +80,21 @@ def moved(d):
 def offset(d): return moved(d) - (d or {}).get("rooted", 0.0)      # how far the edited audio sits from its root
 
 
-def drift(d, start, end):
-    """Octaves between the cutoff at the loop start and at its end (seconds). Large means the tone jumps back on every pass."""
-    out = 0.0
+def drift(d, start, end, blend=0.0):
+    """Octaves by which a moving cutoff fails to line up when the loop returns (all in seconds). The blend borrows sound from
+    just before the loop start, so that part counts too."""
+    out = 0.0; a = max(0.0, start - blend); u = np.linspace(a - start, 0, 40)
     for s in sounding(d).get("slots", []):
-        if s["p"].get("mod", "off") != "off": m = movement(1 + max(1, int(end * 1000)), 1000, s["p"]); out = max(out, 0.0 if m is None else abs(float(m[min(int(start * 1000), len(m) - 1)] - m[-1])))
+        p = s["p"]
+        if p.get("mod", "off") == "off" or not p["depth"]: continue
+        m = movement(2 + int(end * 1000), 1000, p); v = lambda t: np.interp(t * 1000, np.arange(len(m)), m)
+        out = max(out, float(np.abs(v(start + u) - v(end + u)).max()) if p["mod"] == "lfo" else float(np.ptp(v(np.linspace(a, end, 400)))))
     return out
+
+
+def sweep_time(d):
+    """Seconds until the last sweep has finished, 0 without one."""
+    return max([(s["p"]["up_ms"] + s["p"]["down_ms"]) / 1000 for s in sounding(d).get("slots", []) if s["p"].get("mod") == "sweep" and s["p"]["depth"]], default=0.0)
 
 
 def fit_sweeps(d, seconds):

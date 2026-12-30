@@ -89,14 +89,14 @@ class FxPage(QWidget):
         self.ab = QButtonGroup(self); q = []
         for i, t in enumerate(("With effects", "Without")): b = QPushButton(t); b.setCheckable(True); self.ab.addButton(b, i); q.append(b)
         self.ab.button(0).setChecked(True); self.ab.idClicked.connect(self._ab); self.match = QCheckBox("Same loudness"); self.match.setToolTip("Plays both at the same loudness, so louder does not just seem better. Only for listening here; exports keep their real level."); self.match.setChecked(True); self.match.clicked.connect(lambda _: m.audition())
-        self.stat = label("", "muted", True); self.b_root = button("Move the root too", self._root); self.b_root.hide(); self.b_fit = button("Fit sweep before loop", self._fit, tip="Speeds the sweep up so it is finished when the loop begins"); self.b_fit.hide(); R.addLayout(row(label("Hear", "muted"), *q, self.match)); R.addLayout(row(self.b_root, self.b_fit)); R.addWidget(self.stat); self.label, self.row, self.card = label, row, card
+        self.stat = label("", "muted", True); self.b_root = button("Move the root too", self._root); self.b_root.hide(); self.b_fit = button("Fit sweep and loop", self._fit, tip="Finds the longest sweep that still leaves a clean loop after it"); self.b_fit.hide(); R.addLayout(row(label("Hear", "muted"), *q, self.match)); R.addLayout(row(self.b_root, self.b_fit)); R.addWidget(self.stat); self.label, self.row, self.card = label, row, card
         self.t = QTimer(self, singleShot=True, interval=220, timeout=self.commit); self._fill_presets(); self._list(); self._editor()
 
     # ---------------------------------------------------------------- state
     def enable(self, b):
         a = bool(self.m.cur); s = 0 < self._slot() + 1; n = len(self.d["slots"])
         for w in (self.on, self.pre, self.b_save, self.l, self.sc): w.setEnabled(a)
-        self.b_add.setEnabled(a and n < fx.MAX_SLOTS); self.b_rm.setEnabled(a and s); self.b_up.setEnabled(a and s and self._slot() > 0); self.b_dn.setEnabled(a and s and self._slot() < n - 1); self.b_all.setEnabled(a and b and bool(fx.sounding(self.d))); self.b_del.setVisible(self.pre.currentData() in self._mine())
+        self.b_add.setEnabled(a and n < fx.MAX_SLOTS); self.b_rm.setEnabled(a and s); self.b_up.setEnabled(a and s and self._slot() > 0); self.b_dn.setEnabled(a and s and self._slot() < n - 1); self.b_fit.setEnabled(b); self.b_all.setEnabled(a and b and bool(fx.sounding(self.d))); self.b_del.setVisible(self.pre.currentData() in self._mine())
     def refill(self):
         """Called after every project change. Only rebuilds when the rack really differs from what is on screen."""
         a = self.m.cur; aid = a.id if a else None; new = (a.recipe.fx if a else None) or fx.rack()
@@ -255,7 +255,13 @@ class FxPage(QWidget):
         a = self.m.cur; s = fx.offset(a.recipe.fx); r = a.recipe; v = r.root + r.cents / 100 + s; k = int(np.clip(round(v), 0, 127)); self.d["rooted"] = fx.moved(a.recipe.fx); self.m.edit(a, fx=fx.clean(self.d), root=k, cents=round(float(np.clip((v - k) * 100, -100, 100)), 1)); self.m.say("Root moved to follow the pitch")
 
     def _fit(self):
-        a = self.m.cur; r = a.recipe; self.d = fx.fit_sweeps(self.d, r.loop_start / out_rate(r, a.rate)); self._editor(); self.touch(); self.commit(); self.m.say("The sweep now ends where the loop begins. For a slow sweep on a held note, use the filter in the four-tone patch editor.")
+        from .main import apply_loop
+        self.commit(); a = self.m.cur; r = replace(a.recipe); P = self.m.p; t0 = fx.sweep_time(r.fx)
+        def done(v):
+            if a.recipe != r: return
+            if not v: self.m.say("No clean loop fits after this sweep. Hold the note longer when sampling, or sweep with the synth's filter in the four-tone patch editor.", WARN); return
+            d, l = v; n = replace(r); apply_loop(n, l, out_rate(r, a.rate)); self.m.edit(a, "passed", fx=d, loop_start=n.loop_start, loop_end=n.loop_end, loop_style=n.loop_style, crossfade_ms=n.crossfade_ms); self.m.say(f"The sweep now takes {fx.sweep_time(d):.2f} s" + (f" instead of {t0:.2f} s" if fx.sweep_time(d) < t0 - .005 else "") + ", and the loop starts after it. For longer sweeps, use the filter in the four-tone patch editor.")
+        self.m.run(lambda j: P.fit_sweep(a, r, j.progress), done, "Fitting the sweep and the loop", fail=lambda e: self.m.say("Cancelled", WARN) if isinstance(e, InterruptedError) else self.m.error("The sweep could not be fitted", e), exclusive=True)
 
     # ---------------------------------------------------------------- graphs
     def draw(self):
@@ -274,7 +280,7 @@ class FxPage(QWidget):
             if chk:
                 t.append("loop still passes" if chk.passed else "loop needs another look: " + chk.failures[-1 if "still moving" in chk.failures[-1] else 0]); warn |= not chk.passed
                 if a.recipe == r and a.loop_state in ("passed", "review") and (a.loop_state == "passed") != chk.passed and fx.sounding(r.fx): a.loop_state = "passed" if chk.passed else "review"; self.m.t_save.start(); self.m.lib.refill()
-            self.b_fit.setVisible(bool(chk and any('still moving' in f for f in chk.failures) and any(s['p'].get('mod') == 'sweep' for s in fx.sounding(r.fx).get('slots', [])) and r.loop_start > 100))
+            self.b_fit.setVisible(bool(chk and any('still moving' in f for f in chk.failures) and any(s['p'].get('mod') == 'sweep' for s in fx.sounding(r.fx).get('slots', []))))
             s_ = fx.offset(r.fx); s_ = 0 if abs(s_) < .005 else s_; self.b_root.setVisible(bool(s_) and r.pitched)
             if s_ and self.b_root.isVisible(): t.append(f"plays {s_:+.2f} semitones from its key")
             self.stat.setText(", ".join(t) + "."); self.stat.setStyleSheet(f"color:{WARN if warn else MUTED}")

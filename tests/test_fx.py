@@ -213,11 +213,13 @@ def test_tape_shift_carries_the_loop():
     assert rendered_frames(new, 4 * R, R) == 2 * R == len(render(saw, R, new)) and abs(new.loop_start - 10000) <= 1 and abs(new.loop_end - 30000) <= 1
 
 
-def test_a_sweep_that_is_still_moving_fails_the_loop_check(proj):
-    a = next(iter(proj.assets.values())); r = a.recipe; r.loop_style, r.loop_start, r.loop_end = "forward", 32000, 64000 + 32000 % 145; L = proj.find_loops(a); r.loop_start, r.loop_end = L[0].start, L[0].end; assert proj.check_loop(a).passed; sec = r.loop_start / R
-    d = fx.rack(S("cem3372", cutoff=400, mod="sweep", depth=4, up_ms=(sec + .3) * 1000)); c = proj.check_loop(a, replace(r, fx=d)); assert not c.passed and "still moving" in c.failures[-1]
-    e = fx.fit_sweeps(d, sec); assert abs(e["slots"][0]["p"]["up_ms"] - sec * 1000) < 1 and fx.drift(e, sec, r.loop_end / R) < .01 and "still moving" not in str(proj.check_loop(a, replace(r, fx=e)).failures) and d["slots"][0]["p"]["up_ms"] > sec * 1000
-    q = fx.rack(S("cem3372", cutoff=400, mod="sweep", depth=4, up_ms=4000)); L = proj.find_loops(a, replace(r, fx=q)); assert L and all(fx.drift(q, l.start / R, l.end / R) <= .5 for l in L if l.passed)
+def test_a_sweep_must_be_over_before_the_loop_and_its_blend(proj):
+    d = fx.rack(S("cem3372", cutoff=400, mod="sweep", depth=4, up_ms=1000)); assert fx.sweep_time(d) == 1 and fx.drift(d, 1.0, 3, 0) < .01 < 1 < fx.drift(d, 1.1, 3, .5) and fx.drift(d, 1.5, 3, .5) < .01
+    o = fx.rack(S("cem3350", mod="lfo", rate=1, depth=2)); assert fx.drift(o, 1, 3, .3) < .02 and fx.drift(o, 1, 2.5, .3) > 2
+    a = next(iter(proj.assets.values())); r = a.recipe; L = proj.find_loops(a); r.loop_style, r.loop_start, r.loop_end = "forward", L[0].start, L[0].end; assert proj.check_loop(a).passed
+    long = fx.rack(S("cem3372", cutoff=400, mod="sweep", depth=4, up_ms=8000)); c = proj.check_loop(a, replace(r, fx=long)); assert "still moving" in str(c.failures)
+    e, l = proj.fit_sweep(a, replace(r, fx=long)); t = fx.sweep_time(e); assert .3 < t < 3.9 and l.passed and (l.start - l.crossfade) / R > .8 * t and fx.drift(e, l.start / R, l.end / R, l.crossfade / R) <= .5
+    assert long["slots"][0]["p"]["up_ms"] == 8000
 
 
 # ---------------------------------------------------------------- the page
@@ -247,6 +249,11 @@ def test_page_root_follows_and_batch(ui):
     a = pick(ui, "Organ"); root = a.recipe.root; ui.goto(ui.fxp); P = ui.fxp; P.add("shifter"); P.knobs["semi"].b.setValue(3); ui.wait(lambda: not P.t.isActive() and P.b_root.isVisible()); f = a.recipe.f0; P.b_root.click(); ui.wait()
     assert a.recipe.root == root + 3 and abs(a.recipe.f0 / f - 1) < 1e-9 and not P.b_root.isVisible(); assert P.heard(a.recipe, a) is a.recipe; P.without = True; h = P.heard(a.recipe, a); P.without = False; assert h.root == root and not h.fx
     ids = [k for k in ui.p.assets if k != a.id]; P.spread(ids); ui.wait(lambda: not ui.busy, 90); assert all(ui.p.assets[k].recipe.fx["slots"][0]["p"]["semi"] == 3 and ui.p.assets[k].recipe.fx["rooted"] == 0 for k in ids); ui.undo(); ui.wait(); assert not any(ui.p.assets[k].recipe.fx for k in ids)
+
+
+def test_page_fits_a_sweep(ui):
+    a = pick(ui, "Pad"); ui.wave.find(); ui.wait(lambda: not ui.busy); ui.goto(ui.fxp); P = ui.fxp; P.pre.setCurrentIndex(P.pre.findData("Opening sweep")); P._preset(0); ui.wait(); P._fit(); ui.wait(lambda: not ui.busy, 90)
+    if a.loop_state == "passed": assert ui.p.check_loop(a).passed and P.b_fit.isHidden()
 
 
 def test_page_with_nothing_selected(ui):

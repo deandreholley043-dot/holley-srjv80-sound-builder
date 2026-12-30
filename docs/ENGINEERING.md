@@ -128,7 +128,7 @@ rate by default. The displayed cutoff is the -3 dB point at the current resonanc
 
 - Pitch effects are a phase vocoder with locked peaks and restarts at attacks. Long shifts of complex sounds can smear.
 - Driven filters are slower: five seconds of 44.1 kHz mono sound took about 0.6 seconds on the build machine.
-- A loop fails the check when the cutoff differs by more than half an octave between its start and end.
+- A loop fails the check when a moving cutoff is more than half an octave out of line at the return. The blend before the loop start counts too.
 
 ## Not built
 

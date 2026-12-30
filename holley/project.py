@@ -2,7 +2,7 @@
 from __future__ import annotations
 import hashlib, json, os, re, shutil, threading, uuid
 from collections import OrderedDict
-from dataclasses import dataclass, field, asdict, fields
+from dataclasses import dataclass, field, asdict, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from . import __version__, DSP_VERSION
@@ -242,11 +242,29 @@ class Project:
         r = recipe or a.recipe; return self._cached(r.key(a.sha256), lambda: render(self.original(a), a.rate, r).copy())
 
     def find_loops(self, a: Asset, recipe: Recipe | None = None, kind=None, crossfade_ms=25.0):
-        r = recipe or a.recipe; L = [self._moving(l, r, out_rate(r, a.rate)) for l in self._find_loops(a, r, kind, crossfade_ms)]; return sorted(L, key=lambda l: not l.passed)
+        r = recipe or a.recipe; rate = out_rate(r, a.rate); t = rack.sweep_time(r.fx); L = []
+        if t and t * rate < .8 * rendered_frames(r, a.frames, a.rate): L = self._find_loops(a, r, kind, crossfade_ms, int(t * rate))      # look only where the sweep has finished
+        if not any(l.passed for l in L): L = L + self._find_loops(a, r, kind, crossfade_ms)
+        return sorted([self._moving(l, r, rate, l.crossfade / rate) for l in L], key=lambda l: not l.passed)[:3]
 
-    def _find_loops(self, a: Asset, recipe: Recipe | None = None, kind=None, crossfade_ms=25.0):
+    def fit_sweep(self, a: Asset, recipe: Recipe | None = None, progress=lambda i, n: True):
+        """The longest sweep that still leaves room for a clean loop after it -> (effects, loop) or None."""
+        r = recipe or a.recipe; t = rack.sweep_time(r.fx); n = rendered_frames(r, a.frames, a.rate) / out_rate(r, a.rate); T = [t] + [n * k for k in (.6, .5, .4, .33, .27, .2, .15, .1) if .08 < n * k < t]
+        for i, s in enumerate(T):
+            if not progress(i, len(T)): raise InterruptedError("Cancelled")
+            d = rack.fit_sweeps(r.fx, s); L = self.find_loops(a, replace(r, fx=d))
+            for l in L:
+                if l.passed and rack.drift(d, l.start / out_rate(r, a.rate), l.end / out_rate(r, a.rate), l.crossfade / out_rate(r, a.rate)) < .15: return d, l
+        return None
+
+    def _find_loops(self, a: Asset, recipe: Recipe | None = None, kind=None, crossfade_ms=25.0, skip=0):
+        L = self._search(a, recipe, kind, crossfade_ms, skip)
+        for l in L: l.start += skip; l.end += skip
+        return L
+
+    def _search(self, a: Asset, recipe, kind, crossfade_ms, skip):
         r = Recipe.from_dict((recipe or a.recipe).to_dict()); r.crossfade_ms = 0
-        y = self.processed(a, r); f0 = a.analysis["pitch"]["f0"] * 2 ** (rack.moved(r.fx) / 12) if a.analysis["pitch"]["pitched"] else None
+        y = self.processed(a, r)[skip:]; f0 = a.analysis["pitch"]["f0"] * 2 ** (rack.moved(r.fx) / 12) if a.analysis["pitch"]["pitched"] else None
         rate, k = out_rate(r, a.rate), kind or a.sound_kind
         if k in ("bell", "struck"): return []                              # its own ending is already there; a loop would only cut it off
         old = smartloop.find(y, rate, k, f0, crossfade_ms=crossfade_ms, curve=r.crossfade_curve)
@@ -265,11 +283,11 @@ class Project:
         d = Recipe.from_dict(r.to_dict()); d.crossfade_ms = 0; rate = out_rate(r, a.rate); return pianoloop.decay(self.processed(a, d), rate, r.loop_start)
 
     def check_loop(self, a: Asset, recipe: Recipe | None = None):
-        r = recipe or a.recipe; l = self._check_loop(a, r); return self._moving(l, r, out_rate(r, a.rate)) if l else l
+        r = recipe or a.recipe; l = self._check_loop(a, r); return self._moving(l, r, out_rate(r, a.rate), 0.0 if r.loop_style == "piano" else r.crossfade_ms / 1000) if l else l
 
     @staticmethod
-    def _moving(l, r: Recipe, rate):
-        if rack.drift(r.fx, l.start / rate, l.end / rate) > .5: l.failures = [*l.failures, "the filter is still moving inside the loop"]; l.passed = False
+    def _moving(l, r: Recipe, rate, blend):
+        if rack.drift(r.fx, l.start / rate, l.end / rate, blend) > .5: l.failures = [*l.failures, "the filter is still moving inside the loop"]; l.passed = False
         return l
 
     def _check_loop(self, a: Asset, recipe: Recipe | None = None):

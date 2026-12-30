@@ -1,6 +1,6 @@
 # Test report, version 0.9.0 (2026-12-29)
 
-386 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
+387 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
 
 | Requirement | Result | How |
 | --- | --- | --- |
@@ -9,14 +9,14 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | One-off comparison, not part of the 386 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 387 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |
 | Combined WAV to card | Pass | Printed WAV was built into a BIN and verified by the separate reader |
 | Drum names to keys | Pass | 43 names checked, plus repeats, numbering and strengths |
 | Rhythm Sets | Pass, simulated | Roland's two printed examples reproduced; kit of over 30 drums built, exported and read back; writes need confirmation and a checked backup |
-| Dry effects | Pass | 101 tests: exact bypass, repeatability, extreme settings, slope, cutoff, resonance, distortion, quantizer, aliasing, dynamics, pitch, card build and the page |
+| Dry effects | Pass | 102 tests: exact bypass, repeatability, extreme settings, slope, cutoff, resonance, distortion, quantizer, aliasing, dynamics, pitch, card build and the page |
 | Existing features | Pass | All earlier tests still run |
 | Linux AppImage | Built, self-test passed | Ubuntu 24.04 |
 | Windows EXE | NOT BUILT | Needs the GitHub repository |
@@ -86,8 +86,9 @@ mistaken for a pad. The seven loops are 0.8 to 2.7 seconds long, limited by how 
 | Clean clock rejection | Better than 114 dB (goal 90 dB) |
 | Pitch shifts from -12 to +24 semitones | Within 0.05 cents on a steady tone |
 
-All ten presets were run on the 22 recordings supplied by the user. Eight presets keep all seven pad loops valid. Motion pad needs a new loop on two
-pads. The two sweep presets move inside the loop on six of seven pads; **Fit sweep before loop** fixes all of them. A card with seven pads in Warm
+All ten presets were run on the 22 recordings supplied by the user. Eight presets keep all seven pad loops valid. Motion pad's slow wobble does not line up
+with the loop on three pads. The two sweep presets move inside the loop on six of seven pads; **Fit sweep and loop** fixes all of them, with sweeps of
+0.6 to 2.5 seconds. A card with seven pads in Warm
 12-bit passed verification.
 
 About 2,100 random actions centred on the new page caused no crash.

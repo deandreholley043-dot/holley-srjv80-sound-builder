@@ -140,8 +140,8 @@ They are modelled on published descriptions of the Curtis chips. They are not me
 
 ### Filter sweeps and loops
 
-If a sweep is still moving inside the loop, the tone jumps back on every repeat. The page warns you. **Fit sweep before loop** speeds the sweep up
-so it ends where the loop begins.
+If a sweep is still moving inside the loop, the tone jumps back on every repeat. The page warns you. **Fit sweep and loop** finds
+the longest sweep that still leaves a clean loop after it, and sets both.
 
 For a slow sweep on a held note, use the filter in the **Four-tone patch editor** instead. The synth then sweeps for as long as you hold the key,
 and the sample takes less room on the card.
@@ -149,6 +149,7 @@ and the sample takes less room on the card.
 ### Tips
 
 - Old 8-bit color adds noise to quiet, dark sounds. Lower **Mix** or use **12-bit**.
+- **Motion pad** wobbles slowly. If its loop fails the check, change **LFO speed** until one or more whole turns fit in the loop, or lower **Movement range**.
 - If the page says the sound is too loud, lower an **Output**.
 - After a pitch shift, **Move the root too** keeps the keyboard in tune.
 - Choose **Drums and hits** in the pitch effects for percussion.
