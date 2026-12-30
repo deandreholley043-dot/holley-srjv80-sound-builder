@@ -49,6 +49,15 @@ def split_families(assets):
     return list(G.values()) if any(len(v) > 1 for v in seen.values()) else [list(assets)]
 
 
+RINGS = re.compile(r"(?i)bell|bels\b|chime|tine|glock|celest|vibe|vibra|marimba|xylo|gong|kalimba|crotale|triangle|music ?box")
+STOPS = re.compile(r"(?i)piano|\bpno|rhodes|wurli|clav|harpsi|guitar|\be\.?p\b|keys\b")
+
+
+def rings_on(name, harmonic):
+    """After the key is released a bell keeps ringing and a piano stops. The name decides, else how even the overtones are."""
+    return True if RINGS.search(name) else False if STOPS.search(name) else harmonic < .8
+
+
 def named_note(name):
     m = next(reversed(list(NOTE.finditer(name))), None)          # the last one: "A-100 Organ C4"
     return None if not m else 12 * (int(m[3]) + 1) + {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}[m[1].lower()] + {"#": 1, "s": 1, "b": -1, None: 0}[m[2] and m[2].lower()]

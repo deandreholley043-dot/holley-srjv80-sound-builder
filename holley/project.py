@@ -11,7 +11,7 @@ from .recipe import Recipe, render, publish_audio, out_rate, rendered_frames
 from .loopstyles import STYLES
 from .analysis import analyze, levels
 from . import sfz, smartloop, pianoloop
-from .piano import named_note, strike_order
+from .piano import named_note, rings_on, strike_order
 from .patch.model import Patch
 from .patch.params import problems as patch_problems
 from .patch.profiles import PROFILES
@@ -190,7 +190,8 @@ class Project:
             tmp = dst.with_suffix(".part"); shutil.copyfile(path, tmp)
             if sha256(tmp) != h: tmp.unlink(); raise ProjectError("The file changed while it was being copied")
             os.replace(tmp, dst); os.chmod(dst, 0o444)
-        an = analyze(w.samples, w.rate, self.settings["a4"], named_note(name or path.stem)); p = an["pitch"]; r = Recipe()
+        an = analyze(w.samples, w.rate, self.settings["a4"], named_note(name or path.stem)); p = an["pitch"]; r = Recipe(); k = an["kind"]
+        if k["kind"] == "bell" and not rings_on(name or path.stem, k["harmonic"]): k["kind"] = "struck"
         if w.root is not None: r.root, r.cents = w.root, round(w.cents, 1)
         elif p["pitched"]: r.root, r.cents = p["midi"], round(p["cents"], 1)
         else: r.pitched = False
@@ -243,7 +244,7 @@ class Project:
         r = Recipe.from_dict((recipe or a.recipe).to_dict()); r.crossfade_ms = 0
         y = self.processed(a, r); f0 = a.analysis["pitch"]["f0"] if a.analysis["pitch"]["pitched"] else None
         rate, k = out_rate(r, a.rate), kind or a.sound_kind
-        if k == "bell": return []                              # its own ending is already there; a loop would only cut it off
+        if k in ("bell", "struck"): return []                              # its own ending is already there; a loop would only cut it off
         old = smartloop.find(y, rate, k, f0, crossfade_ms=crossfade_ms, curve=r.crossfade_curve)
         if k not in ("piano", "bass") or not r.pitched: return old
         new = pianoloop.find(y, rate, r.f0, smartloop.POLICY["piano"])

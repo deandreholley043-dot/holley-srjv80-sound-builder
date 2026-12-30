@@ -8,7 +8,7 @@ from scipy.ndimage import uniform_filter1d
 NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 KINDS = {
     "single_cycle": "Single-cycle / very short tone", "bass": "Bass", "lead": "Lead / brass",
-    "organ": "Organ / steady synth", "strings": "Strings / pad", "piano": "Piano / plucked", "bell": "Bell / complete decay",
+    "organ": "Organ / steady synth", "strings": "Strings / pad", "piano": "Piano / plucked", "bell": "Bell / plays whole, rings on", "struck": "Piano / plays whole, stops on release",
     "wind": "Wind / choir / evolving", "drum": "Drum / short transient", "noise": "Noise / ambience",
 }
 
@@ -220,5 +220,7 @@ def analyze(x, rate, a4=440.0, named=None) -> dict:
         want = a4 * 2 ** ((named - 69) / 12)
         if any(abs(1200 * np.log2(f / want)) < 40 and d > -12 for f, d in partials(mono(x), rate)): q = dict(p, pitched=True, f0=p["f0"] or want, stability_cents=0.0); p = q if classify(x, rate, q)["kind"] == "bell" else p
     k = classify(x, rate, p)
-    if k["kind"] == "bell": bell_root(mono(x), rate, p, named, a4)
+    if k["kind"] == "bell":
+        bell_root(mono(x), rate, p, named, a4); L = [(f / p["f0"], 10 ** (d / 10)) for f, d in partials(mono(x), rate)]
+        k["harmonic"] = sum(g for r, g in L if round(r) and abs(1200 * np.log2(r / round(r))) < 35) / sum(g for _, g in L)
     return dict(levels=levels(x, rate), pitch=p, kind=k, a4=a4)

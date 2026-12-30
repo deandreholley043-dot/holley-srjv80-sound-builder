@@ -96,3 +96,10 @@ def test_different_sounds_on_one_note_stay_apart(P):
 def test_card_names_stay_different():
     from holley.piano import card_title
     u = set(); L = [card_title(n, u) for n in ("Korg TR Rack Tubular Bell", "Korg TR Rack Tinkle Bells", "Alesis Fusion Tubular Bells", "Steel Bell", "x" * 40)]; assert L == ["Tubular Bell", "Tinkle Bells", "Tubular Be 2", "Steel Bell", "x" * 12] and all(len(n) <= 12 for n in L)
+
+
+def test_a_whole_piano_note_stops_on_release_but_a_bell_rings(P):
+    from holley.patch.model import from_instrument
+    y = strike(60, 3.2) * np.exp(-np.arange(int(3.2 * R)) / R * 1.5)[:, None]; K = {n: P.add(n, y).sound_kind for n in ("Toy Piano C4", "Real Thing C4", "Tubular Bell C4")}; assert K == {"Toy Piano C4": "struck", "Real Thing C4": "struck", "Tubular Bell C4": "bell"}
+    assert P.add("Mystery C6", tubular()).sound_kind == "bell"; a = next(iter(P.assets.values())); assert P.find_loops(a) == [] and a.recipe.loop_style == "oneshot"
+    q, _ = from_instrument(P, Instrument("i", "T", [Zone(a.id, 0, 127)]), 100); assert q.t(0, "aenv_t4") == 30

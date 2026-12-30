@@ -47,6 +47,7 @@ TEMPLATES = {
     "lead": (dict(efx_type=16, rev_type=2), dict(out=0, aenv_t4=25, rev_send=35, cutoff=115, fenv_depth=73)),
     "bass": (dict(efx_type=8, rev_type=0, rev_time=40, bend_down=12), dict(out=1, aenv_t4=15, aenv_vel=75, cutoff=100, fenv_depth=78, fenv_vel=75, rev_send=5)),
     "piano": (dict(rev_type=4, rev_time=65), dict(aenv_vel=85, aenv_t4=30, cutoff=110, fenv_depth=73, fenv_vel=80, rev_send=35, cho_send=12)),
+    "struck": (dict(rev_type=4, rev_time=65), dict(aenv_vel=85, aenv_t4=30, cutoff=110, fenv_depth=73, fenv_vel=80, rev_send=35, cho_send=12)),
     "single_cycle": (dict(rev_type=2), dict(aenv_t4=25, cutoff=95, reso=20, fenv_depth=88, rev_send=30)),
     "noise": (dict(rev_type=5, rev_time=85), dict(aenv_t1=50, aenv_t4=70, rev_send=60)),
     "drum": (dict(rev_type=0, rev_time=45), dict(aenv_vel=90, aenv_t4=100, rev_send=18)),

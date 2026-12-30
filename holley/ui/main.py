@@ -524,7 +524,7 @@ class Library(QWidget):
                 a = P.assets.get(i)
                 if not a or a.recipe != rec[i]: continue
                 if L and L[0].passed: apply_loop(a.recipe, L[0], out_rate(a.recipe, a.rate)); a.loop_state = "passed"
-                elif kind in ("drum", "bell"): a.recipe.loop_style = "oneshot"; a.loop_state = "none"
+                elif kind in ("drum", "bell", "struck"): a.recipe.loop_style = "oneshot"; a.loop_state = "none"
                 else: a.loop_state = "review"
                 c[a.loop_state] += 1
             self.m.changed(); self.m.wave.reload(True)
@@ -695,7 +695,7 @@ class WavePage(QWidget):
             self.cands = L; self.ct.setRowCount(len(L)); self.ct.setVisible(bool(L)); rate = out_rate(rec, a.rate)
             for i, l in enumerate(L):
                 t = ("Passed" if l.passed else l.failures[0].capitalize()) + (" with crossfade" if l.crossfade else ""); self.ct.setItem(i, 0, cell(f"{l.score:.0f}")); self.ct.setItem(i, 1, cell(f"{(l.end - l.start) / rate * 1000:.0f} ms")); c = cell(t, MINT if l.passed else WARN); c.setToolTip(", ".join(l.failures) or "Every check passed"); self.ct.setItem(i, 2, c)
-            if not L: self.m.say("This recording has its complete ending, so it plays whole. Choose Piano / plucked to loop it anyway." if a.sound_kind == "bell" else "Drums stay one-shot. Choose another sound type to loop this anyway." if a.sound_kind == "drum" else "No usable loop found, so this stays a one-shot", WARN)
+            if not L: self.m.say("This recording has its complete ending, so it plays whole. Choose Piano / plucked to loop it anyway." if a.sound_kind in ("bell", "struck") else "Drums stay one-shot. Choose another sound type to loop this anyway." if a.sound_kind == "drum" else "No usable loop found, so this stays a one-shot", WARN)
             elif L[0].passed: self._use(0); self.m.say("Loop found and applied. Click another suggestion to compare.")
             else: self.m.say("No loop passed every check. Click a suggestion to hear it, or keep a one-shot.", WARN)
         self.m.run(lambda j: P.find_loops(a, rec), done, "Finding loops", exclusive=True)
