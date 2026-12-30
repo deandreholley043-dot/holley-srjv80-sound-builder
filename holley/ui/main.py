@@ -1,6 +1,6 @@
 """Main window, pages and the background-job plumbing."""
 from __future__ import annotations
-import copy, json, logging, os, platform, shutil, sys, tempfile, traceback, uuid
+import re, copy, json, logging, os, platform, shutil, sys, tempfile, traceback, uuid
 from dataclasses import replace
 from pathlib import Path
 import numpy as np
@@ -271,7 +271,7 @@ class Main(QMainWindow):
                 if style not in ONESHOT and e - s < 4: style = "oneshot"
             g = 1.0
             if match: g = min(8, .1 / max(1e-4, float(np.sqrt(np.mean(np.square(y))))))
-            return Sound.make(y, rate, r.root + r.cents / 100, style, s, e, track=r.pitched, gain=g, hold=drum, decay=p.tail_decay(a, r) if tgt in ("processed", "final") and r.tail else 0.0)
+            return Sound.make(y, rate, r.root + r.cents / 100, style, s, e, track=r.pitched, gain=g, hold=drum or a.sound_kind == "bell" and style in ONESHOT, decay=p.tail_decay(a, r) if tgt in ("processed", "final") and r.tail else 0.0)
 
         def z_make(i): return make(p.assets[i], rec[i], "processed", True)
         kit = self.kit(); kit = copy.deepcopy(kit) if kit else None; sig = repr((kit.zones, [rec[z.asset] for z in kit.zones], match)) if kit else ""
@@ -378,6 +378,9 @@ class Main(QMainWindow):
 
 
 # ==================================================================== library
+NOTE_TAIL = re.compile(r"(?i)[ _-]+[a-g](#|s|b)?-?\d$")
+
+
 def kit_zones(ins, make):
     c = {}
     for z in ins.zones: c.setdefault(z.asset, None) or c.update({z.asset: make(z.asset)})
@@ -521,7 +524,7 @@ class Library(QWidget):
                 a = P.assets.get(i)
                 if not a or a.recipe != rec[i]: continue
                 if L and L[0].passed: apply_loop(a.recipe, L[0], out_rate(a.recipe, a.rate)); a.loop_state = "passed"
-                elif kind == "drum": a.recipe.loop_style = "oneshot"; a.loop_state = "none"
+                elif kind in ("drum", "bell"): a.recipe.loop_style = "oneshot"; a.loop_state = "none"
                 else: a.loop_state = "review"
                 c[a.loop_state] += 1
             self.m.changed(); self.m.wave.reload(True)
@@ -626,7 +629,7 @@ class WavePage(QWidget):
         n = rendered_frames(r, a.frames, a.rate); self.ls.setMaximum(n); self.le.setMaximum(n); self.ls.setValue(r.loop_start); self.le.setValue(r.loop_end); self.xf.setValue(r.crossfade_ms); self.xc.setCurrentIndex(self.xc.findData(r.crossfade_curve)); self._times(r.loop_start, r.loop_end, rate)
         self.lbox.setVisible(r.loop_style not in ONESHOT); self.lock.setVisible(r.looped); self.lock.setChecked(lk); [w.setEnabled(not lk) for w in (self.lbox, self.style_, self.b_find, self.ct)]
         self.root.setValue(r.root); self.cents.setValue(r.cents); self.pit.setChecked(r.pitched); self.root.setEnabled(r.pitched); self.cents.setEnabled(r.pitched); self.b_det.setEnabled(p["midi"] is not None)
-        if p["f0"]: self.det.setText(f"Detected {note_name(p['midi'])} {p['cents']:+.1f} cents, {p['f0']:.2f} Hz, {p['confidence'] * 100:.0f}% sure" + (". It could be an octave lower, so check by ear." if p["octave_warning"] else "" if p["pitched"] else ". Treated as unpitched."))
+        if p["f0"]: self.det.setText(f"Detected {note_name(p['midi'])} {p['cents']:+.1f} cents, {p['f0']:.2f} Hz, {p['confidence'] * 100:.0f}% sure" + (". Root taken from the file name and confirmed by the sound." if p.get("source") == "name" else ". Bells have uneven overtones, so check the root by ear." if p.get("source") == "overtone" else ". It could be an octave lower, so check by ear." if p["octave_warning"] else "" if p["pitched"] else ". Treated as unpitched."))
         else: self.det.setText("No steady pitch detected")
         i = self.rate.findData(r.rate)
         if i < 0: self.rate.addItem(f"{r.rate / 1000:g} kHz", r.rate); i = self.rate.count() - 1
@@ -692,7 +695,7 @@ class WavePage(QWidget):
             self.cands = L; self.ct.setRowCount(len(L)); self.ct.setVisible(bool(L)); rate = out_rate(rec, a.rate)
             for i, l in enumerate(L):
                 t = ("Passed" if l.passed else l.failures[0].capitalize()) + (" with crossfade" if l.crossfade else ""); self.ct.setItem(i, 0, cell(f"{l.score:.0f}")); self.ct.setItem(i, 1, cell(f"{(l.end - l.start) / rate * 1000:.0f} ms")); c = cell(t, MINT if l.passed else WARN); c.setToolTip(", ".join(l.failures) or "Every check passed"); self.ct.setItem(i, 2, c)
-            if not L: self.m.say("Drums stay one-shot. Choose another sound type to loop this anyway." if a.sound_kind == "drum" else "No usable loop found, so this stays a one-shot", WARN)
+            if not L: self.m.say("This recording has its complete ending, so it plays whole. Choose Piano / plucked to loop it anyway." if a.sound_kind == "bell" else "Drums stay one-shot. Choose another sound type to loop this anyway." if a.sound_kind == "drum" else "No usable loop found, so this stays a one-shot", WARN)
             elif L[0].passed: self._use(0); self.m.say("Loop found and applied. Click another suggestion to compare.")
             else: self.m.say("No loop passed every check. Click a suggestion to hear it, or keep a one-shot.", WARN)
         self.m.run(lambda j: P.find_loops(a, rec), done, "Finding loops", exclusive=True)
@@ -762,9 +765,14 @@ class MapPage(QWidget):
         ids = self.m.lib.ids(); P = self.m.p; un = [i for i in ids if not P.assets[i].recipe.pitched]
         if not drum: ids = [i for i in ids if i not in un]
         if not ids: self.m.say("Those sounds have no root note. Use New drum kit, or set a root in the analyzer.", WARN); return
-        self.m.checkpoint(); n, k = "Drum kit" if drum else "Instrument", 1
-        while f"{n} {k}" in {i.name for i in P.instruments.values()}: k += 1
-        I = Instrument(uuid.uuid4().hex[:12], f"{n} {k}", P.auto_map(ids, drum), drum); P.instruments[I.id] = I; self.m.ins = I; self.m.targets.button(3).setChecked(True); self.m.changed(); self.m.say(f"Mapped {len(ids)} sounds" + (f"; left out {len(un)} unpitched" if un and not drum else ""))
+        from ..piano import card_title, split_families
+        used = {(i.card_name or i.name[:12]).lower() for i in P.instruments.values()}
+        self.m.checkpoint(); G = [[P.assets[i] for i in ids]] if drum else split_families([P.assets[i] for i in ids]); first = None
+        for g in G:
+            n = "Drum kit" if drum else "Instrument" if len(G) == 1 else (NOTE_TAIL.sub("", g[0].name).strip(" -_") or "Instrument"); taken = {i.name for i in P.instruments.values()}; k = 1; nm = n if len(G) > 1 else f"{n} 1"
+            while nm in taken: k += 1; nm = f"{n} {k}"
+            I = Instrument(uuid.uuid4().hex[:12], nm, P.auto_map([a.id for a in g], drum), drum); I.card_name = card_title(nm, used) if len(G) > 1 else ""; P.instruments[I.id] = I; first = first or I
+        self.m.ins = first; self.m.targets.button(3).setChecked(True); self.m.changed(); self.m.say(f"Mapped {len(ids)} sound{'s' * (len(ids) != 1)}" + (f" as {len(G)} instruments, because they are different sounds on the same note" if len(G) > 1 else "") + (f"; left out {len(un)} unpitched" if un and not drum else ""))
     def _bright(self, v): self.m.checkpoint(); self.m.ins.bright = bool(v); self.m.changed(False)
     def _drum(self):
         z, k = self._z(), self.d_key.currentData()

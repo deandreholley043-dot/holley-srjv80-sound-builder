@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.7.1. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.7.2. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -99,6 +99,15 @@ confirmation and backup.
 
 Rhythm Sets are available for the XP-30 and JV-1080. For the other models the layout is not confirmed, so the app will not
 send one. Kits made before version 0.6.0 keep working as patches.
+
+## Bells and other sounds that end by themselves
+
+If a pitched sound of up to 6 seconds fades to silence within the recording, the app calls it **Bell / complete decay** and leaves it
+whole: no loop, no trim, no added fade. It rings to its own end even after you release the key. To loop it anyway, choose
+**Piano / plucked** as the sound type. **New piano** always looks for loops, to save card space.
+
+Bells have uneven overtones that can mislead pitch detection. If the file name ends in a note, such as `Steel Bell C6`, and that note is
+really present in the sound, the app uses it as the root. Different sounds on the same note become separate instruments.
 
 ## Four-tone patch editor
 

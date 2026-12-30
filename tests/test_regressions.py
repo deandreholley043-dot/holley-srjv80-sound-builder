@@ -66,3 +66,33 @@ def test_patch_without_any_card_instrument_is_explained(P):
     from holley.package import finished_patches
     q = Patch.new("P"); q.tone(0, on=1); q.links[0] = ["gone", 0]; P.patches = {q.id: q}
     with pytest.raises(CardError, match="no longer on the card"): finished_patches(P, plan_use(P, options(P)), 100)
+
+
+def test_bell_that_ends_by_itself_is_left_whole(P):
+    """Reported by the user: a bell was looped and faded although the recording was complete."""
+    y = strike(60, 3.2) * np.exp(-np.arange(int(3.2 * R)) / R * 1.5)[:, None]; a = P.add("Bell C4", y); assert a.sound_kind == "bell" and P.find_loops(a) == [] and a.recipe.loop_style == "oneshot" and np.array_equal(P.processed(a), P.original(a)) and P.find_loops(a, None, "piano")
+    cut = P.add("Cut C4", y[:R]); assert cut.sound_kind == "piano"                # stops while still ringing: this one needs a loop
+    from holley.patch.model import from_instrument
+    q, _ = from_instrument(P, Instrument("i", "Bell", [Zone(a.id, 0, 127)]), 100); assert q.t(0, "aenv_t4") == 95 and q.t(0, "aenv_l3") > 0
+
+
+def tubular(rate=R, top=1046.5):
+    """Tubular bell: the overtones sit near 2:3:4 of a tone that is not there."""
+    t = np.arange(int(2.5 * rate)) / rate; y = sum(g * np.sin(2 * np.pi * top * k * t + k) * np.exp(-t * d) for k, g, d in ((.313, .1, 2.5), (.613, .3, 3), (1, 1, 2.5), (1.478, .9, 3), (2.05, .7, 3.5), (2.69, .5, 4))); return (y / np.abs(y).max() * .8)[:, None]
+
+
+def test_bell_root_comes_from_its_name_when_an_overtone_agrees(P, tmp_path):
+    a = P.add("Tubular-Bell-C6", tubular()); assert a.sound_kind == "bell" and a.recipe.root == 84 and abs(a.recipe.cents) < 5
+    b = P.add("Tubular-Bell-A2", tubular()); assert b.analysis["pitch"].get("source") != "name"            # nothing in the sound supports that name
+    P.instruments = {"i": Instrument("i", "B", [Zone(a.id, 0, 127)])}; rep, card = build(P, tmp_path / "x.bin"); assert card.samples[0].root in (84, 85) and not any("Tuning measured" in m["text"] for m in rep["messages"])
+
+
+def test_different_sounds_on_one_note_stay_apart(P):
+    from holley.piano import family, split_families
+    y = strike(60, 1); n = lambda *g: [[a.name for a in q] for q in split_families([P.add(k, y, root=60 if "C4" in k else 72) for k in g])]
+    assert n("Steel-Bell-C4", "Tubular-Bell-C4") == [["Steel-Bell-C4"], ["Tubular-Bell-C4"]] and n("Pno C4 soft", "Pno C4 hard", "Pno C5 soft") == [["Pno C4 soft", "Pno C4 hard", "Pno C5 soft"]] and n("left C4", "right C5") == [["left C4", "right C5"]] and family("Grand_C#4_v12") == family("Grand F3 v100") == "grand"
+
+
+def test_card_names_stay_different():
+    from holley.piano import card_title
+    u = set(); L = [card_title(n, u) for n in ("Korg TR Rack Tubular Bell", "Korg TR Rack Tinkle Bells", "Alesis Fusion Tubular Bells", "Steel Bell", "x" * 40)]; assert L == ["Tubular Bell", "Tinkle Bells", "Tubular Be 2", "Steel Bell", "x" * 12] and all(len(n) <= 12 for n in L)

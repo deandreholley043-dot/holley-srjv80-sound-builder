@@ -78,7 +78,7 @@ def test_strength_names_loudness_and_missed_notes(pno):
         def __init__(s, n, pk=0): s.name, s.analysis = n, dict(levels=dict(peak_db=pk))
     o = lambda *g: [a.name for a in strike_order(list(g))]
     assert o(A("C4 ff"), A("C4 pp"), A("C4 mf")) == ["C4 pp", "C4 mf", "C4 ff"] and o(A("C4v14"), A("C4v4")) == ["C4v4", "C4v14"] and o(A("a", -3), A("b", -20)) == ["b", "a"] and o(A("b"), A("a")) == ["a", "b"]
-    assert [named_note(n) for n in ("Pno C4 hard", "Ds1v4", "Bb2", "Grand A#3", "Lead 12", "Pad")] == [60, 27, 46, 58, None, None]
+    assert [named_note(n) for n in ("Pno C4 hard", "Ds1v4", "Bb2", "Grand A#3", "Lead 12", "Pad", "0c2-Bell-C6")] == [60, 27, 46, 58, None, None, 84]
     L = list(pno.assets.values()); L[0].analysis["pitch"]["midi"] += 12; L[0].recipe.root += 12; assert fix_roots(L) == [L[0].name] and L[0].recipe.root == 48
 
 

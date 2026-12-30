@@ -270,7 +270,7 @@ def verify(p, d, card, issues, step=lambda i: True, instruments=None):
             want = q.expected
             if f["f0"]:
                 a4 = p.settings["a4"]; got = 69 + 12 * math.log2(f["f0"] / a4); off = (got - s.pitch) * 100; row["tuning_error_cents"] = round(off, 1)
-                src = p.assets[q.asset].analysis["pitch"]; meant = (69 + 12 * math.log2(src["f0"] / a4) - want) * 100      # the user may have detuned on purpose
+                src = p.assets[q.asset].analysis["pitch"]; meant = (69 + 12 * math.log2(src.get("yin", src["f0"]) / a4) - want) * 100      # the user may have detuned on purpose
                 if abs(off - meant) > 8: issues.append(Issue("warning", q.name, f"Tuning measured on the card differs from the original by {off - meant:+.0f} cents. Check it by ear."))
             if abs(s.pitch - want) > .002: bad(q.name, "the root or tuning changed")
         rows.append(row)

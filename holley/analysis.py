@@ -8,7 +8,7 @@ from scipy.ndimage import uniform_filter1d
 NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 KINDS = {
     "single_cycle": "Single-cycle / very short tone", "bass": "Bass", "lead": "Lead / brass",
-    "organ": "Organ / steady synth", "strings": "Strings / pad", "piano": "Piano / plucked",
+    "organ": "Organ / steady synth", "strings": "Strings / pad", "piano": "Piano / plucked", "bell": "Bell / complete decay",
     "wind": "Wind / choir / evolving", "drum": "Drum / short transient", "noise": "Noise / ambience",
 }
 
@@ -165,6 +165,8 @@ def classify(x, rate, p: dict) -> dict:
         if n * f0 / rate <= 8 or dur < 0.06:
             return dict(kind="single_cycle", confidence=.9, reason=f"Only {n * f0 / rate:.1f} periods long")
         if fall > 9:
+            tail = float(np.sqrt((m[-max(1, n // 40):] ** 2).mean()))
+            if dur <= 8 and tail < pk * 10 ** (-40 / 20) and max(f0, partials(m, rate)[0][0]) >= 110: return dict(kind="bell", confidence=.7, reason="Rings and fades to silence within the recording, so it plays whole")
             if f0 < 110: return dict(kind="bass", confidence=.6, reason="Low pitch that decays")
             return dict(kind="piano", confidence=.7, reason=f"Falls {fall:.0f} dB after the attack")
         if f0 < 110 and dur < 3: return dict(kind="bass", confidence=.6, reason="Low, sustained pitch")
@@ -178,6 +180,25 @@ def classify(x, rate, p: dict) -> dict:
     return dict(kind="noise", confidence=.6, reason="No steady pitch, steady level")
 
 
+def partials(m, rate, count=12):
+    """Strongest tones after the strike -> [(Hz, dB below the strongest)], strongest first."""
+    a = min(int(.05 * rate), len(m) // 4); y = m[a:a + int(1.5 * rate)]; nf = 1 << int(np.ceil(np.log2(max(len(y), 16) * 4))); s = np.abs(np.fft.rfft(y * np.hanning(len(y)), nf)) + 1e-12
+    i, _ = signal.find_peaks(s, height=s.max() * 10 ** (-32 / 20), distance=max(1, int(25 * nf / rate))); i = i[(i > 1) & (i < len(s) - 1)]
+    if not len(i): i = np.array([min(max(int(s.argmax()), 1), len(s) - 2)])
+    i = i[np.argsort(-s[i])[:count]]; l, c, h = (np.log(s[i + k]) for k in (-1, 0, 1)); f = (i + .5 * (l - h) / (l - 2 * c + h - 1e-12)) * rate / nf; return [(float(q), float(20 * np.log10(s[k] / s[i[0]]))) for q, k in zip(f, i)]
+
+
+def bell_root(m, rate, p, named, a4):
+    """Bells have uneven overtones that mislead a pitch detector. Use the note in the file name when a real overtone confirms
+    it. Without one, a pitch that no overtone supports is replaced by the strongest overtone and marked for checking."""
+    L = partials(m, rate); near = lambda hz: next((f for f, _ in L if abs(1200 * np.log2(f / hz)) < 60), None)
+    want = a4 * 2 ** ((named - 69) / 12) if named is not None else 0
+    if named is not None and (hit := near(want)): f, src = hit, "name"
+    elif named is None and not near(p["f0"]): f, src = L[0][0], "overtone"
+    else: return
+    k = 69 + 12 * np.log2(f / a4); r = named if src == "name" else int(round(k)); p.update(yin=p["f0"], f0=f, midi=int(r), cents=float((k - r) * 100), source=src, octave_warning=src != "name")
+
+
 def _drops_in_pitch(x, rate, f0) -> bool:
     """True for kicks and toms: short, fast-decaying, starting well above their final pitch."""
     m = mono(x); n = len(m)
@@ -189,10 +210,15 @@ def _drops_in_pitch(x, rate, f0) -> bool:
     return len(z) > 8 and (z[3] - z[0]) * 1.4 < np.median(z[4:][3:] - z[4:][:-3])
 
 
-def analyze(x, rate, a4=440.0) -> dict:
+def analyze(x, rate, a4=440.0, named=None) -> dict:
     p = pitch(x, rate, a4=a4)
     if p["pitched"] and _drops_in_pitch(x, rate, p["f0"]):
         p["pitched"] = False
         return dict(levels=levels(x, rate), pitch=p, a4=a4,
                     kind=dict(kind="drum", confidence=.7, reason="Short hit whose pitch drops"))
-    return dict(levels=levels(x, rate), pitch=p, kind=classify(x, rate, p), a4=a4)
+    if not p["pitched"] and named is not None and named >= 48 and len(x) > .8 * rate:      # a bell can hide its pitch completely
+        want = a4 * 2 ** ((named - 69) / 12)
+        if any(abs(1200 * np.log2(f / want)) < 40 and d > -12 for f, d in partials(mono(x), rate)): q = dict(p, pitched=True, f0=p["f0"] or want, stability_cents=0.0); p = q if classify(x, rate, q)["kind"] == "bell" else p
+    k = classify(x, rate, p)
+    if k["kind"] == "bell": bell_root(mono(x), rate, p, named, a4)
+    return dict(levels=levels(x, rate), pitch=p, kind=k, a4=a4)
