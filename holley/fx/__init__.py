@@ -8,7 +8,7 @@ import copy, math, zlib
 import numpy as np
 from .catalog import ALL, GROUPS, LIST, MAX_SLOTS, THE_27
 from .filters import GRAPHIC, curtis, eq_sections, equalize, limit, movement, plain
-from . import color, level, pitch
+from . import color, jd, level, pitch
 
 BANDS = ("bell", "low", "high", "lp", "hp", "notch")
 _PARA = (60, 150, 400, 1000, 2500, 5000, 8000, 12000)
@@ -114,6 +114,7 @@ def run_slot(x, rate, s, seed=0):
         elif g == "dynamics": y = level.dynamics(x, rate, k, p)
         elif g == "stereo": y = level.stereo(x, k, p)
         elif g == "pitch": y = pitch.pitch(x, rate, k, p)
+        elif g == "jd": y = jd.run(x, rate, k, p)
         elif g == "analog": y = color.analog(x, rate, k, p)
         else: y = {"bit8": color.bits, "bit12": color.bits, "crusher": color.crusher, "reducer": color.reducer, "digsat": color.digsat}[k](x, rate, p, seed)
         if m < 1: y = x + m * (y - x)
@@ -147,6 +148,10 @@ def presets():
         r(S("cem3350", mode="lp", cutoff=5000, q=1.0, mode2="bp", cutoff2=1500, q2=3.0, route="parallel", mod="lfo", rate=.2, depth=.5), name="Motion pad"),
         r(S("cem3396", cutoff=10000, res=12), S("bit12", mix=40), name="Warm keys"),
         r(S("cem3320", cutoff=6000, res=10), S("bit8", mix=50, clock=20000), name="Percussion grit"),
+        r(S("jddist", type="2", drive=45), S("jdspec", b3=3.0, b4=4.0, b1=-3.0, width=2), name="Tube lead"),
+        r(S("jddist", type="7", drive=60, mix=70), name="Fuzz"),
+        r(S("jdspec", b1=9.0, b2=-6.0, b3=10.0, b4=-6.0, b5=9.0, width=5, gain=-6.0), name="Hollow voice"),
+        r(S("jdenh", sens=60, mix=45), name="Sparkle"),
         r(S("cem3372", gain=-5.0, cutoff=400, res=45, mod="sweep", depth=4, up_ms=2500), name="Opening sweep"),
         r(S("cem3372", gain=-5.0, cutoff=7000, res=45, mod="sweep", depth=-4, up_ms=2500), name="Closing sweep")]
     return {x["name"]: x for x in L}

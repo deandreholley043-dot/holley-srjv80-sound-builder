@@ -30,7 +30,7 @@ class FX:
     about: str = ""
 
 
-GROUPS = {"curtis": "Curtis-derived filters", "filter": "Filters", "digital": "Vintage digital", "analog": "Analog color",
+GROUPS = {"curtis": "Curtis-derived filters", "jd": "JD-990 style", "filter": "Filters", "digital": "Vintage digital", "analog": "Analog color",
           "dynamics": "Dynamics", "stereo": "Stereo", "pitch": "Pitch", "clean": "Cleanup"}
 MAX_SLOTS = 8
 
@@ -77,6 +77,11 @@ LIST = (
        "Two separate 12 dB filters. Good for vocal and moving pad tones."),
     FX("cem3372", "3372 type, full-bodied", "curtis", (_cut, _res) + _sound + (_osc,) + _mod, "The low end stays full as resonance rises."),
     FX("cem3396", "3396 type, even level", "curtis", (_cut, _res, P("fm", "Filter FM", 0, 0, 100, " %", 0, tip="The sound moves its own cutoff. Adds edge and growl.")) + _sound + (_osc,) + _mod, "Half the low-end loss is made up, so the overall level stays even."),
+    # after the group A effects of the Roland JD-800 and JD-990: same types, names, controls and ranges; the sound itself is our own design
+    FX("jddist", "Distortion, 7 steps", "jd", (P("type", "Step", "1", choices=(("1", "1  Mellow Drive"), ("2", "2  Overdrive"), ("3", "3  Cry Drive"), ("4", "4  Mellow Dist"), ("5", "5  Light Dist"), ("6", "6  Fat Dist"), ("7", "7  Fuzz Dist")), tip="From soft tube amp to full fuzz. Each step has its own bend and tone."),
+        P("drive", "Drive", 50, 0, 100, "", 0), P("level", "Level", 100, 0, 100, "", 0, tip="100 keeps the peak where it was")), "Seven distortions, from mellow tube amp to aggressive fuzz."),
+    FX("jdspec", "Spectrum, 6 bands", "jd", (*(P(f"b{i}", f, 0, -15, 15, " dB") for i, f in enumerate(("250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz"), 1)), P("width", "Bandwidth", 3, 1, 5, "", 0, tip="Shared by all bands. 1 is wide and smooth, 5 is narrow and ringing.")), "Six fixed bands with one shared bandwidth. Narrow and boosted, it sounds hollow and vocal."),
+    FX("jdenh", "Enhancer", "jd", (P("sens", "Sens", 50, 0, 100, "", 0, tip="How easily new overtones are made"), P("mix", "Harmonics", 40, 0, 100, "", 0, tip="How much of the new overtones is added")), "Makes new upper overtones and mixes them in. Adds sparkle that an equalizer cannot."),
     FX("lowpass", "Low-pass", "filter", (_f(8000), _q(.71), _slope)), FX("highpass", "High-pass", "filter", (_f(80), _q(.71), _slope)),
     FX("bandpass", "Band-pass", "filter", (_f(1000), _q(1))), FX("notch", "Notch", "filter", (_f(1000), _q(2))),
     FX("resonant", "Resonant low-pass", "filter", (_f(3000), _q(4, 20), P("slope", "Slope", "12", choices=_slope.choices[:2]))),
@@ -100,4 +105,4 @@ LIST = (
     FX("lowcut", "Rumble and DC filter", "clean", (P("freq", "Below", 10, 5, 40, " Hz", 0),), "Removes what cannot be heard but wastes level."),
 )
 ALL = {f.key: f for f in LIST}
-THE_27 = [f.key for f in LIST if f.group not in ("curtis", "clean")]
+THE_27 = [f.key for f in LIST if f.group not in ("curtis", "clean", "jd")]

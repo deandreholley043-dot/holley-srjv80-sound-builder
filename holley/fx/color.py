@@ -65,10 +65,11 @@ def curve(key, p):
     b = p["bias"] / 100 * .6; f = lambda v: np.tanh(1.5 * v + .5 * v * np.abs(v) / (1 + np.abs(v))); return lambda v: f(v + b) - f(np.array(b))
 
 
-def bend(x, rate, fn):
-    """Bend at 4 times the rate. Only the added harmonics pass the resampler, so the original highs are untouched; any DC shift is removed."""
+def bend(x, rate, fn, OS=OS, keep=True):
+    """Bend at several times the rate. Only the added harmonics pass the resampler, so the original highs are untouched; any DC shift is removed."""
     from ..recipe import resample
-    u = resample(x, rate, rate * OS); e = 1e-5; slope = float((fn(np.array(e)) - fn(np.array(-e))) / (2 * e)); return slope * x + onepole(resample(fn(u) - slope * u, rate * OS, rate)[:len(x)], 8, rate, True)
+    u = resample(x, rate, rate * OS); e = 1e-5; slope = float((fn(np.array(e)) - fn(np.array(-e))) / (2 * e)) if keep else 0.0      # keep is for mild bends; at high gain the two large parts would not cancel cleanly
+    return slope * x + onepole(resample(fn(u) - slope * u, rate * OS, rate)[:len(x)], 8, rate, True)
 
 
 def analog(x, rate, key, p):

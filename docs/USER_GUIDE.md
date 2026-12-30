@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.9.0. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.10.0. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -137,6 +137,27 @@ adds those itself.
 They are modelled on published descriptions of the Curtis chips. They are not measured copies of the chips.
 
 **Clean** adds no distortion. **Driven** overloads inside the filter; use **Drive** to push it.
+
+### JD-990 style effects
+
+Found under **Add effect**, **JD-990 style**.
+
+| Distortion step | Sound |
+| --- | --- |
+| 1 Mellow Drive | Soft, a little dark |
+| 2 Overdrive | Tube amp turned up |
+| 3 Cry Drive | Overdrive with strong highs |
+| 4 Mellow Dist | Big amp |
+| 5 Light Dist | Bright and intense |
+| 6 Fat Dist | Thick: more lows and highs |
+| 7 Fuzz Dist | Like 6, with much more distortion |
+
+- **Distortion:** **Drive** sets how much, **Level** how loud.
+- **Spectrum:** six bands, 250 Hz to 8 kHz, up to 15 dB up or down. **Bandwidth** 1 is wide and smooth; 5 is narrow and ringing.
+- **Enhancer:** **Sens** sets how easily new overtones are made, **Harmonics** how much of them you hear.
+
+The XP-30 has its own overdrive, distortion, spectrum and enhancer. Use those in the patch editor if you may want to change the effect later. An effect
+printed into the sample stays there, but leaves the synth's effect free for something else.
 
 ### Filter sweeps and loops
 

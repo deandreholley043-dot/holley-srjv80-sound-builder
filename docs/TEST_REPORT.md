@@ -1,6 +1,6 @@
-# Test report, version 0.9.0 (2026-12-29)
+# Test report, version 0.10.0 (2026-12-29)
 
-387 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
+398 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
 
 | Requirement | Result | How |
 | --- | --- | --- |
@@ -9,14 +9,14 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | One-off comparison, not part of the 387 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 398 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |
 | Combined WAV to card | Pass | Printed WAV was built into a BIN and verified by the separate reader |
 | Drum names to keys | Pass | 43 names checked, plus repeats, numbering and strengths |
 | Rhythm Sets | Pass, simulated | Roland's two printed examples reproduced; kit of over 30 drums built, exported and read back; writes need confirmation and a checked backup |
-| Dry effects | Pass | 102 tests: exact bypass, repeatability, extreme settings, slope, cutoff, resonance, distortion, quantizer, aliasing, dynamics, pitch, card build and the page |
+| Dry effects | Pass | 113 tests: exact bypass, repeatability, extreme settings, slope, cutoff, resonance, distortion, quantizer, aliasing, dynamics, pitch, card build and the page |
 | Existing features | Pass | All earlier tests still run |
 | Linux AppImage | Built, self-test passed | Ubuntu 24.04 |
 | Windows EXE | NOT BUILT | Needs the GitHub repository |

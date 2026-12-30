@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, Signal
 from PySide6.QtGui import QPainter, QPen, QPolygonF, QAction
 from PySide6.QtWidgets import *
 from .. import fx
-from ..fx import color
+from ..fx import color, jd
 from ..fx.filters import limit
 from ..loopstyles import ONESHOT
 from ..recipe import carry_loop, out_rate
@@ -294,13 +294,14 @@ class FxPage(QWidget):
         eq = d["eq"] if d["eq"]["mode"] != "off" else None
         if i < 0: return ("response", [("Equalizer", MINT, *fx.response([], eq, rate))], "", "") if eq else (None, [], "The equalizer is off. Choose a type to switch it on.", "")
         s = copy.deepcopy(d["slots"][i]); f = fx.ALL[s["fx"]]; p = s["p"]
-        if f.group in ("curtis", "filter", "clean"):
+        if f.group in ("curtis", "filter", "clean") or s["fx"] == "jdspec":
             s["on"] = True; q, y = fx.response([s], None, rate); c = [("Response", MINT, q, y)]; k = (q > 20) & (q < limit(rate)); j = int(np.argmax(np.where(k, y, -999))); read = ""
             if p.get("mod", "off") != "off" and p["depth"]:
                 e = copy.deepcopy(s); e["p"]["cutoff"] = float(np.clip(p["cutoff"] * 2 ** p["depth"], 20, 14000)); e["p"].update({"cutoff2": float(np.clip(p["cutoff2"] * 2 ** p["depth"], 20, 14000))} if "cutoff2" in p else {}); c[0] = ("Start", MINT, q, y); c.append(("Furthest point", WARN, *fx.response([e], None, rate)))
             if f.group == "curtis": lo = y[1 if p.get("mode", "lp") == "lp" else -8]; read = f"Measured: highest point {y[j]:+.1f} dB at {q[j]:,.0f} Hz" + (f", low end {y[2]:+.1f} dB" if p.get("mode", "lp") == "lp" else "")
             return "response", c, "", read
         v = np.linspace(-1, 1, 1601)
+        if s["fx"] == "jddist": y = jd.curve(p)(v); return "bend", [("Bend", MINT, v, y / np.abs(y).max())], "", "How the level going in becomes the level coming out"
         if f.group == "analog":
             fn = color.curve(s["fx"], p); y = fn(v * color.gain(p.get("drive", 0))); return "bend", [("Bend", MINT, v, y / np.abs(y).max())], "", "How the level going in becomes the level coming out"
         if s["fx"] in ("bit8", "bit12", "crusher", "digsat"):

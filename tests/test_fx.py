@@ -27,7 +27,7 @@ def harmonics(y, f=220):
 def test_catalog_is_complete_and_dry():
     assert len(fx.THE_27) == 27 and len(set(fx.THE_27)) == 27 and len([f for f in fx.LIST if f.group == "curtis"]) == 5 and {f.group for f in fx.LIST} == set(fx.GROUPS)
     assert not any(w in (f.key + f.name).lower() for f in fx.LIST for w in ("chorus", "reverb", "delay", "echo", "flanger"))
-    assert len(fx.presets()) == 10 and all(len(p["slots"]) <= 8 for p in fx.presets().values())
+    assert len(fx.presets()) == 14 and all(len(p["slots"]) <= 8 for p in fx.presets().values())
 
 
 def test_bypass_is_exact():
@@ -42,7 +42,7 @@ def test_every_effect_is_safe_repeatable_and_does_something(key):
     r = np.random.default_rng(1); s = S(key); bad = dict(silence=np.zeros((500, 1)), one=np.full((1, 1), .5), short=r.normal(size=(37, 2)), square=np.sign(sine(80, 1, 6000)), dc=np.ones((3000, 1)))
     for x in bad.values():
         for rate in (8000, 32000, 96000): y = run(x, s, rate); assert np.isfinite(y).all() and y.shape == x.shape
-    x = np.concatenate([saw, .6 * np.roll(saw, 50, 0)], 1)[:R]; s["p"].update({"shifter": dict(semi=2.0), "midside": dict(side=3.0), "limiter": dict(push=12.0), "gate": dict(threshold=0.0), "expander": dict(threshold=0.0)}.get(key, {})); y = run(x, s); assert np.array_equal(y, run(x, s)) and not np.array_equal(y, x)
+    x = np.concatenate([saw, .6 * np.roll(saw, 50, 0)], 1)[:R]; s["p"].update({"shifter": dict(semi=2.0), "midside": dict(side=3.0), "jdspec": dict(b3=6.0), "limiter": dict(push=12.0), "gate": dict(threshold=0.0), "expander": dict(threshold=0.0)}.get(key, {})); y = run(x, s); assert np.array_equal(y, run(x, s)) and not np.array_equal(y, x)
 
 
 @pytest.mark.parametrize("key", list(fx.ALL))
@@ -180,6 +180,41 @@ def test_pitch_effects():
     y = run(saw, S("shifter", semi=12, length="tape")); assert len(y) == len(saw) // 2 and abs(pitch(y, R)["f0"] - 440) < .2
     x = np.zeros((R, 1)); x[8000:8400, 0] = np.random.default_rng(3).normal(size=400) * np.exp(-np.arange(400) / 60); y = np.abs(run(x, S("shifter", semi=5, material="hits"))[:, 0]); assert abs(int(np.argmax(y)) - 8000) < 64 and db(y[:7900].max() / y.max()) < -20
     s = np.abs(np.fft.rfft(run(saw, S("octave", down=-6))[R:3 * R, 0])); assert s[218:223].max() > .3 * s[438:443].max()
+
+
+# ---------------------------------------------------------------- JD-990 style
+def test_seven_distortion_steps_rise_in_order():
+    for drive in (20, 50, 80):
+        y = [run(sine(220), S("jddist", type=str(i), drive=drive)) for i in range(1, 8)]
+        from holley.fx import jd
+        edge = [harmonics(jd.curve(S("jddist", type=str(i), drive=drive)["p"])(sine(220)))[0] for i in range(1, 8)]; assert all(a < b for a, b in zip(edge, edge[1:])), edge
+        assert all(abs(np.abs(v).max() - .5) < 1e-6 and abs(v[R:].mean()) < 5e-3 for v in y)
+    for i in "1234567": a, b = (harmonics(jd.curve(S("jddist", type=i, drive=d)["p"])(sine(220)))[0] for d in (0, 100)); assert b > 1.2 * a
+    assert abs(np.abs(run(sine(220), S("jddist", level=50))).max() - .25) < 1e-6 and not run(sine(220), S("jddist", level=0)).any()
+
+
+def test_distortion_tones_fit_their_descriptions():
+    x = np.random.default_rng(4).normal(size=(4 * R, 1)) * .1; q = np.fft.rfftfreq(len(x), 1 / R)
+    def tone(i): s = np.abs(np.fft.rfft(run(x, S("jddist", type=str(i)))[:, 0])) ** 2; b = lambda a, c: db(np.sqrt(s[(q > a) & (q < c)].mean())); return b(60, 200) - b(500, 1000), b(4000, 9000) - b(500, 1000)
+    T = {i: tone(i) for i in range(1, 8)}; assert T[1][1] < T[2][1] < T[3][1] and T[4][1] < T[5][1] and T[3][1] > 0 and T[5][1] > 0         # 1 and 4 dark, 3 and 5 bright
+    assert all(T[i][0] > 2 and T[i][1] > 2 for i in (6, 7))                          # boosted lows and highs
+
+
+def test_spectrum_bands_and_width():
+    for i, f in enumerate((250, 500, 1000, 2000, 4000, 8000), 1):
+        for g in (15, -15): q, y = fx.response([S("jdspec", **{f"b{i}": g})], None, 48000, 1 << 16); assert abs(at(q, y, f) - g) < .05
+    w = []
+    for k in range(1, 6): q, y = fx.response([S("jdspec", b3=12, width=k)], None, 48000, 1 << 16); w.append((y > 6).sum())
+    assert all(a > b for a, b in zip(w, w[1:])) and run(saw, S("jdspec")) is saw
+
+
+def test_enhancer_makes_overtones_that_were_not_there():
+    x = sine(1500, .3); h = lambda y: np.abs(np.fft.rfft(y[R:3 * R, 0] * np.hanning(2 * R)))[[6000 * k // 2 for k in (2, 3)]]; assert (h(run(x, S("jdenh"))) > 100 * h(x)).all()
+    sh = lambda y: rms(np.diff(y[:, 0])) / rms(y); a, b, c = (sh(run(saw, S("jdenh", sens=50, mix=m))) for m in (0, 40, 100)); assert a < b < c and run(saw, S("jdenh", sens=0)) is saw and np.abs(run(saw, S("jdenh", mix=100))).max() <= np.abs(saw).max() + 1e-9
+
+
+def test_fuzz_does_not_alias():
+    y = run(sine(3000), S("jddist", type="7", drive=100))[:, 0]; s = np.abs(np.fft.rfft(y * np.blackman(len(y)))); q = np.arange(len(s)) * R / len(y); keep = np.min([np.abs(q - 3000 * n) for n in range(7)], 0) > 60; assert db(s[keep].max() / s.max()) < -38
 
 
 # ---------------------------------------------------------------- recipes, projects, cards
