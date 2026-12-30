@@ -10,7 +10,7 @@ from .wavio import read_wav
 from .recipe import Recipe, render, publish_audio, out_rate, rendered_frames
 from .loopstyles import STYLES
 from .analysis import analyze, levels
-from . import sfz, smartloop, pianoloop
+from . import sfz, smartloop, padloop, pianoloop
 from .piano import named_note, rings_on, strike_order
 from .patch.model import Patch
 from .patch.params import problems as patch_problems
@@ -246,6 +246,9 @@ class Project:
         rate, k = out_rate(r, a.rate), kind or a.sound_kind
         if k in ("bell", "struck"): return []                              # its own ending is already there; a loop would only cut it off
         old = smartloop.find(y, rate, k, f0, crossfade_ms=crossfade_ms, curve=r.crossfade_curve)
+        if k in ("strings", "wind") or k in ("lead", "organ", "bass") and not (old and old[0].passed):
+            pad = padloop.find(y, rate, smartloop.POLICY["strings"]); good = [l for l in pad if l.passed]
+            if good: return (good + [l for l in old if l.passed])[:3]
         if k not in ("piano", "bass") or not r.pitched: return old
         new = pianoloop.find(y, rate, r.f0, smartloop.POLICY["piano"])
         if k == "bass" and new and new[0].metrics["decay_db_s"] < 2: return old          # a held bass has a steady part to repeat
@@ -263,6 +266,9 @@ class Project:
         y = self.processed(a, r); rate = out_rate(r, a.rate); p = a.analysis["pitch"]
         tonal = p["pitched"] and a.sound_kind not in ("noise", "drum")
         b, loop = publish_audio(y, r)       # judge what listeners hear, including baked styles
+        if r.loop_style == "pad":              # a moving sound never repeats its level and tone exactly: judge the return itself
+            l = smartloop.measure(b, rate, *loop, None, False, smartloop.POLICY["strings"]); l.metrics["seam"] = padloop.seam(b, rate, *loop)
+            l.failures = [f for f in l.failures if f not in ("tone changes across the loop", "level changes across the loop")] + (["the return is noticeable"] if l.metrics["seam"] > 1.5 else []); l.passed = not l.failures; return l
         if r.loop_style not in ("pingpong", "reverse", "reverse_pingpong"):
             return smartloop.measure(b, rate, *loop, rate / p["f0"] if tonal else None, tonal,
                                      smartloop.POLICY.get(a.sound_kind))

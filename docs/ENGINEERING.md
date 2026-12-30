@@ -1,4 +1,4 @@
-# Engineering specification, version 0.7.3
+# Engineering specification, version 0.8.0
 
 ## Modules
 
@@ -55,6 +55,14 @@ offered, each moved slightly to avoid a moment when the strings cancel.
 
 `holley/piano.py`: setup, strength order, and root correction. A file name overrides a detected root only when at least three
 notes agree with their names and the detected note is missing or off by whole octaves.
+
+## Pad loops
+
+`holley/padloop.py`: the held part is found from the level curve, ending where the release starts. Up to 64 tones are separated in one
+Fourier transform. Each is turned in phase and levelled gradually along the loop, by less than half a cycle and at most 12 dB, so that it
+agrees with the audio just before the loop start. A crossfade of up to 350 ms then joins them. Loops are chosen for similar tone at both
+ends and for length, and are rebuilt at 32 kHz for the card. Checks: seam, dips of single tones during the blend, and the change of tone at
+the return against the pad's own movement.
 
 ## Evening notes
 

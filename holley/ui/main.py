@@ -676,7 +676,8 @@ class WavePage(QWidget):
         x = {}
         if k == "crossfade" and not r.crossfade_ms: x["crossfade_ms"] = 25.0
         if k == "piano": x["crossfade_ms"] = max(180.0, r.crossfade_ms)
-        elif r.loop_style == "piano": x["crossfade_ms"] = 25.0 if k == "crossfade" else 0.0
+        elif k == "pad": x["crossfade_ms"] = max(300.0, r.crossfade_ms)
+        elif r.loop_style in ("piano", "pad"): x["crossfade_ms"] = 25.0 if k == "crossfade" else 0.0
         if k == "single_cycle" and a.analysis["pitch"]["f0"] and r.pitched: e = min(rendered_frames(r, a.frames, a.rate), s + max(4, round(out_rate(r, a.rate) / a.analysis["pitch"]["f0"])))
         self.m.edit(a, "none" if k in ONESHOT else "manual", loop_style=k, loop_start=s, loop_end=e, **x)
     def _lock(self, v): self.m.edit(self.m.cur, "locked" if v else "manual")

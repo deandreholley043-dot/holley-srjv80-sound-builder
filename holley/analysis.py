@@ -165,8 +165,11 @@ def classify(x, rate, p: dict) -> dict:
         if n * f0 / rate <= 8 or dur < 0.06:
             return dict(kind="single_cycle", confidence=.9, reason=f"Only {n * f0 / rate:.1f} periods long")
         if fall > 9:
+            from .padloop import plateau
+            hold = plateau(m, rate)
+            if hold and f0 < 2000: return dict(kind="strings", confidence=.7, reason=f"Holds until {hold[1] / rate:.1f} s, then is released")
             tail = float(np.sqrt((m[-max(1, n // 40):] ** 2).mean()))
-            if dur <= 8 and tail < pk * 10 ** (-40 / 20) and max(f0, partials(m, rate)[0][0]) >= 110: return dict(kind="bell", confidence=.7, reason="Rings and fades to silence within the recording, so it plays whole")
+            if dur <= 12 and tail < pk * 10 ** (-40 / 20) and max(f0, partials(m, rate)[0][0]) >= 110: return dict(kind="bell", confidence=.7, reason="Rings and fades to silence within the recording, so it plays whole")
             if f0 < 110: return dict(kind="bass", confidence=.6, reason="Low pitch that decays")
             return dict(kind="piano", confidence=.7, reason=f"Falls {fall:.0f} dB after the attack")
         if f0 < 110 and dur < 3: return dict(kind="bass", confidence=.6, reason="Low, sustained pitch")
@@ -188,12 +191,20 @@ def partials(m, rate, count=12):
     i = i[np.argsort(-s[i])[:count]]; l, c, h = (np.log(s[i + k]) for k in (-1, 0, 1)); f = (i + .5 * (l - h) / (l - 2 * c + h - 1e-12)) * rate / nf; return [(float(q), float(20 * np.log10(s[k] / s[i[0]]))) for q, k in zip(f, i)]
 
 
+def tune_to(L, want):
+    """Tuning against a known note from all its overtones, loudest counting most, or None if the note is not in the sound."""
+    if not any(d > -30 and abs(1200 * np.log2(f / want)) < 60 for f, d in L): return None
+    c = sorted((1200 * np.log2(f / want / k), 10 ** (d / 20)) for f, d in L if (k := round(f / want)) and k <= 12 and abs(1200 * np.log2(f / want / k)) < 40) or [(next(1200 * np.log2(f / want) for f, _ in L if abs(1200 * np.log2(f / want)) < 60), 1)]
+    w = np.cumsum([g for _, g in c]); return float(c[int(np.searchsorted(w, w[-1] / 2))][0])
+
+
 def bell_root(m, rate, p, named, a4):
     """Bells have uneven overtones that mislead a pitch detector. Use the note in the file name when a real overtone confirms
     it. Without one, a pitch that no overtone supports is replaced by the strongest overtone and marked for checking."""
     L = partials(m, rate); near = lambda hz: next((f for f, _ in L if abs(1200 * np.log2(f / hz)) < 60), None)
     want = a4 * 2 ** ((named - 69) / 12) if named is not None else 0
-    if named is not None and (hit := near(want)): f, src = hit, "name"
+    if named is not None and named == p["midi"] and p["confidence"] > .8: return
+    if named is not None and (c := tune_to(L, want)) is not None: f, src = want * 2 ** (c / 1200), "name"
     elif named is None and not near(p["f0"]): f, src = L[0][0], "overtone"
     else: return
     k = 69 + 12 * np.log2(f / a4); r = named if src == "name" else int(round(k)); p.update(yin=p["f0"], f0=f, midi=int(r), cents=float((k - r) * 100), source=src, octave_warning=src != "name")
@@ -216,10 +227,13 @@ def analyze(x, rate, a4=440.0, named=None) -> dict:
         p["pitched"] = False
         return dict(levels=levels(x, rate), pitch=p, a4=a4,
                     kind=dict(kind="drum", confidence=.7, reason="Short hit whose pitch drops"))
-    if not p["pitched"] and named is not None and named >= 48 and len(x) > .8 * rate:      # a bell can hide its pitch completely
+    if not p["pitched"] and named is not None and named >= 36 and len(x) > .8 * rate:      # a bell can hide its pitch completely
         want = a4 * 2 ** ((named - 69) / 12)
-        if any(abs(1200 * np.log2(f / want)) < 40 and d > -12 for f, d in partials(mono(x), rate)): q = dict(p, pitched=True, f0=p["f0"] or want, stability_cents=0.0); p = q if classify(x, rate, q)["kind"] == "bell" else p
+        if any(abs(1200 * np.log2(f / want)) < 40 and d > -12 for f, d in partials(mono(x), rate)): q = dict(p, pitched=True, f0=p["f0"] or want, stability_cents=0.0); p = dict(q, midi=named, cents=0.0, confidence=min(p["confidence"], .5)) if classify(x, rate, q)["kind"] in ("bell", "strings") else p
     k = classify(x, rate, p)
+    if named is not None and p["pitched"] and k["kind"] not in ("bell", "drum") and (named - p["midi"]) % 12 == 0 and (named != p["midi"] or p["confidence"] < .8):      # an octave apart: believe the name if that note sounds
+        want = a4 * 2 ** ((named - 69) / 12); c = tune_to([q for q in partials(mono(x), rate) if q[1] > -20], want)
+        if c is not None: hit = want * 2 ** (c / 1200); p.update(yin=p["f0"], f0=hit, midi=int(named), cents=float((69 + 12 * np.log2(hit / a4) - named) * 100), source="name", octave_warning=False); k = classify(x, rate, p)
     if k["kind"] == "bell":
         bell_root(mono(x), rate, p, named, a4); L = [(f / p["f0"], 10 ** (d / 10)) for f, d in partials(mono(x), rate)]
         k["harmonic"] = sum(g for r, g in L if round(r) and abs(1200 * np.log2(r / round(r))) < 35) / sum(g for _, g in L)

@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.7.3. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.8.0. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -100,9 +100,19 @@ confirmation and backup.
 Rhythm Sets are available for the XP-30 and JV-1080. For the other models the layout is not confirmed, so the app will not
 send one. Kits made before version 0.6.0 keep working as patches.
 
+## Pads, strings and other held sounds
+
+If a sound holds its level and is then released, the app calls it **Strings / pad** and gives it a **Pad loop**. The attack stays
+exactly as recorded, even when it comes from another sound. The held part repeats while you hold the key, with its movement kept.
+The recorded release is not used; the synth's own release takes over.
+
+- Hold the key for 6 to 10 seconds when you sample. A longer hold gives a longer loop, and a loop under a second can flutter.
+- Record one steady note without a sweep, or let the sweep finish first. A sound that never settles is left whole.
+- Card samples are mono, so a very wide pad loses width. The synth's chorus brings some back.
+
 ## Bells, pianos and other sounds that end by themselves
 
-If a pitched sound of up to 8 seconds fades to silence within the recording, the app leaves it whole: no loop, no trim, no added fade.
+If a pitched sound of up to 12 seconds fades to silence within the recording, the app leaves it whole: no loop, no trim, no added fade.
 There are two types, and you can change the type in the analyzer:
 
 - **Bell / plays whole, rings on:** keeps ringing after you release the key.

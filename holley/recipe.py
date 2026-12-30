@@ -8,6 +8,7 @@ import numpy as np
 from scipy import signal
 from . import DSP_VERSION
 from .even import CENTRES, apply as even_out
+from .padloop import render_pad
 from .pianoloop import render_tail
 from .loopstyles import crossfade_loop, bake_forward, ONESHOT, STYLES
 
@@ -99,6 +100,8 @@ def render(x, src: int, r: Recipe, crossfade=True):
     y = resample(y, src, out_rate(r, src))
     if r.even_db or r.even_tone: y = even_out(y, out_rate(r, src), r.even_db, r.even_tone)
     if r.tail: y = render_tail(y, out_rate(r, src), r.loop_start, min(r.loop_end, len(y)), int(r.crossfade_ms / 1000 * out_rate(r, src)), r.f0)
+    elif r.loop_style == "pad" and r.looped:
+        if r.crossfade_ms: y = render_pad(y, out_rate(r, src), r.loop_start, min(r.loop_end, len(y)), int(r.crossfade_ms / 1000 * out_rate(r, src)))
     elif crossfade and r.crossfade_ms and r.looped and r.loop_style != "piano":
         le = min(r.loop_end, len(y))
         y = crossfade_loop(y, r.loop_start, le, int(r.crossfade_ms / 1000 * out_rate(r, src)), r.crossfade_curve)

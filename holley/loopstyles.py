@@ -16,11 +16,12 @@ STYLES = {
     "multi_cycle": ("Multi-cycle loop", "Repeats several periods or a longer texture."),
     "crossfade": ("Crossfade loop", "Forward loop with the tail blended into the head."),
     "piano": ("Piano loop", "Keeps the real strike and early decay, then holds a matched steady tone. An envelope makes it fade."),
+    "pad": ("Pad loop", "Keeps the attack and all the movement. Each tone is brought back in step, so the return is not heard."),
     "sustain_release": ("Sustain + release", "Loops while held, then plays the rest of the sample."),
     "oneshot": ("One-shot", "Plays once, no loop."),
     "reverse_oneshot": ("Reverse one-shot", "Plays once, backward. Exported as reversed audio."),
 }
-FORWARD_LIKE = {"forward", "single_cycle", "multi_cycle", "crossfade", "piano", "sustain_release"}
+FORWARD_LIKE = {"forward", "single_cycle", "multi_cycle", "crossfade", "piano", "pad", "sustain_release"}
 ONESHOT = {"oneshot", "reverse_oneshot"}
 MIN_LOOP = 4
 

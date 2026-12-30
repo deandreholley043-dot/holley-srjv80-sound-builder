@@ -38,11 +38,11 @@ class Patch:
         return p
 
 
-# common settings, tone settings. Starting points by ear and convention, not factory data.
+# common settings, tone settings. No added fade-in: a recording brings its own attack. Starting points by ear and convention, not factory data.
 TEMPLATES = {
-    "strings": (dict(efx_type=10, rev_type=4, rev_time=80), dict(out=1, aenv_t1=45, aenv_t4=60, aenv_vel=60, cutoff=112, cho_send=40, rev_send=60)),
+    "strings": (dict(efx_type=10, rev_type=4, rev_time=80), dict(out=1, aenv_t1=0, aenv_t4=60, aenv_vel=60, cutoff=112, cho_send=40, rev_send=60)),
     "bell": (dict(rev_type=5, rev_time=70), dict(aenv_t4=95, rev_send=45, aenv_vel=75)),
-    "wind": (dict(rev_type=5, rev_time=75), dict(aenv_t1=30, aenv_t4=45, rev_send=55, cutoff=118, cho_send=20)),
+    "wind": (dict(rev_type=5, rev_time=75), dict(aenv_t1=0, aenv_t4=45, rev_send=55, cutoff=118, cho_send=20)),
     "organ": (dict(efx_type=7, rev_type=1), dict(out=1, aenv_vel=50, aenv_t4=8, rev_send=25)),
     "lead": (dict(efx_type=16, rev_type=2), dict(out=0, aenv_t4=25, rev_send=35, cutoff=115, fenv_depth=73)),
     "bass": (dict(efx_type=8, rev_type=0, rev_time=40, bend_down=12), dict(out=1, aenv_t4=15, aenv_vel=75, cutoff=100, fenv_depth=78, fenv_vel=75, rev_send=5)),

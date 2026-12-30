@@ -1,6 +1,6 @@
-# Test report, version 0.7.3 (2026-12-29)
+# Test report, version 0.8.0 (2026-12-29)
 
-277 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
+285 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
 
 | Requirement | Result | How |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | One-off comparison, not part of the 277 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 285 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |
@@ -65,6 +65,13 @@ with a simulated XP-30. No crash or damaged project was seen in the window. Thes
 8. SYX files saved without typing the ending had none.
 9. A root of C-1 tuned to -100 cents stopped the card build with an unhelpful message.
 10. A patch using an instrument that was no longer on the card could give an unhelpful message.
+
+## Pads on real recordings
+
+Eight pads supplied by the user (Ensoniq, E-mu, Yamaha, Casio; not included in the app). The earlier finder passed none. The pad loop passes
+seven; the eighth is one long fading sweep and is left whole. At the join, single tones sink by 1.0 dB on average, against 3.4 dB with an
+ordinary crossfade at the same place. All 22 samples supplied so far get the root in their file name, and none of the 14 bells and pianos is
+mistaken for a pad. The seven loops are 0.8 to 2.7 seconds long, limited by how long the keys were held.
 
 ## Bells on real recordings
 
