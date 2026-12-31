@@ -1,4 +1,4 @@
-# Engineering specification, version 0.13.0
+# Engineering specification, version 0.15.0
 
 ## Modules
 
@@ -109,6 +109,17 @@ wave's own pitch, and long no-sustain envelope stages let the wave ring to its e
 
 A sound's recipe may hold `fx`: the equalizer and up to eight ordered effects. Older projects open unchanged. Racks are validated on load:
 unknown effects and broken numbers are refused, out-of-range numbers are pulled in.
+
+`settings.fx_all` (added in 0.14.0) links the racks of an instrument. Racks are still stored per sound, so exports and card builds need no
+special case. `Project.mates` finds the linked sounds and `Project.odd_effects` finds the ones that differ. `rooted` stays per sound. Without the
+setting, a project opens linked unless an instrument already holds different racks.
+
+## Report for Claude
+
+`holley/feedback.py` writes ZIP files with `report.json` and the untouched originals. For each sound it stores what the current code decides without
+the user's loop, root and type (`app_chose`), what the project holds (`user_has`), the differences, the rating and the note. No paths are stored.
+`python -m holley.feedback report.zip [more parts]` imports the recordings again, reruns every decision and lists those that changed. Use it before
+and after a change to loop, pitch or type detection. Assets gained `rating` and `note`; older projects open unrated.
 
 ## Dry effects
 

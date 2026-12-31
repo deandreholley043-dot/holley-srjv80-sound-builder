@@ -1,6 +1,6 @@
 # Holley SR-JV80 Sound Builder
 
-Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.13.0 adds half rate storage.
+Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.15.0 adds sound ratings and a report for Claude.
 
 ## What works now
 
@@ -15,13 +15,14 @@ Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. V
 - Four-tone patch editor: four panels side by side, draggable envelopes, mute, solo, copy, and editing several tones at once.
 - MIDI: identify the synth, get and back up patches, live edit, and write to USER memory after a confirmation and backup.
 - Combine two sounds into one new WAV for the card.
-- Dry effects: equalizer, 27 effects, JD-990 style Distortion, Phaser, Spectrum and Enhancer, 8-bit and 12-bit color and five Curtis-derived filters, in any order, with presets.
+- Dry effects: equalizer, 27 effects, JD-990 style Distortion, Phaser, Spectrum and Enhancer, 8-bit and 12-bit color and five Curtis-derived filters, in any order, with presets. **Apply effects to all** keeps every sound of an instrument the same.
 - New drum kit: recognises drums by name, puts them on General MIDI keys, and exports a Rhythm Set for channel 10.
 - Stereo instruments: left and right as two card waves and two panned tones, recommended only where the sides really differ.
 - Save space: stores dark sounds at half rate, for half the space. Only sounds that measure dark enough can be chosen.
 - Even out: corrects notes whose volume or tone sticks out, and warns about wide key gaps.
 - New piano: finds the pitch, loops each note, maps the keys and makes velocity layers in one step.
 - SYX import and export, as single patches or a USER bank.
+- Report for Claude: rate your sounds and save one file with the app's decisions, your changes and the recordings. The app sends nothing.
 - One-click package: BIN, SYX, dry WAV, SFZ, CSV map, editable project and a report with installation steps.
 
 **Card images pass every software check but have not been tested on a synthesizer yet.** See [docs/CARD_FORMAT.md](docs/CARD_FORMAT.md).

@@ -1,6 +1,6 @@
 # Status against the handoff specification
 
-Version 0.13.0: stages 1 and 3, the four-tone patch editor, and the dry effects from stage 2. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
+Version 0.15.0: stages 1 and 3, the four-tone patch editor, and the dry effects from stage 2. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
 
 ## Functional requirements
 
@@ -16,6 +16,8 @@ Version 0.13.0: stages 1 and 3, the four-tone patch editor, and the dry effects 
 | FR-08 Storage | Done, tested | Relink exists in code but has no button yet. BIN files can be opened and played. |
 | EQ, 27 effects, 8/12-bit, Curtis filters | Done, tested | Curtis-derived designs, not measured chip copies. The filter VCA and mixer stages of the 3372 and 3396 are not modelled. Mono fold-down is heard through the Card button. |
 | JD-990 style Distortion (7 steps), Phaser, Spectrum and Enhancer | Done, tested | Added at the user's request, on top of the 27. |
+| Apply effects to all | Done, tested | On by default. One rack for every sound of an instrument. |
+| Ratings and report for Claude | Done, tested | Added at the user's request. Saves a file only; no network code. |
 | WAV-only chorus, reverb and delay | Stage 2 | Card builds already strip these settings, with a test. |
 | Morphing (two loop styles depend on it) | Stage 2 | |
 | Four-tone patch editor and native effects | Done, tested in software | XP-30, JV-2080, JV-1010, XP-50/60/80, JV-1080. No sound preview of filters or effects. Category shows as a number. |

@@ -1,6 +1,6 @@
-# Test report, version 0.13.0 (2026-12-30)
+# Test report, version 0.15.0 (2026-12-31)
 
-443 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
+457 automated tests pass on Linux with Python 3.13. **No physical synthesizer, MIDI interface or expansion card was used.**
 
 | Requirement | Result | How |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | One-off comparison, not part of the 443 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 457 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |
@@ -18,6 +18,8 @@
 | Rhythm Sets | Pass, simulated | Roland's two printed examples reproduced; kit of over 30 drums built, exported and read back; writes need confirmation and a checked backup |
 | Dry effects | Pass | 118 tests: exact bypass, repeatability, extreme settings, slope, cutoff, resonance, distortion, quantizer, aliasing, dynamics, pitch, card build and the page |
 | Stereo instruments | Pass | 25 tests: each side reaches its own wave, equal length and loop, balance kept, swapped sides caught, patches rebuilt and restored |
+| Apply effects to all | Pass | 8 tests: one rack and one undo for the instrument, roots, locked loops, older projects, SFZ export, card warning |
+| Ratings and report | Pass | 6 tests: contents, no folder names, run again with identical decisions, parts, cancel, damage, older projects |
 | Half rate storage | Pass | 15 tests: same pitch and level, treble within 0.1 dB after playback softening, nothing folds back, exact loops, stereo, drums, export |
 | Existing features | Pass | All earlier tests still run |
 | Linux AppImage | Built, self-test passed | Ubuntu 24.04 |

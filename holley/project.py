@@ -60,6 +60,8 @@ class Asset:
     loop_state: str = "none"       # none | passed | review | manual | locked
     recipe: Recipe = field(default_factory=Recipe)
     half_rate: bool = False        # on the card only: stored at 16 kHz to use half the space
+    rating: str = ""               # how it sounds to the user, see feedback.RATINGS
+    note: str = ""
     layer: dict = field(default_factory=dict)      # how a combined sound was made; empty for imports
 
     @property
@@ -105,7 +107,7 @@ class Project:
         self.folder = Path(folder); self.name = self.folder.name.removesuffix(".holley")
         self.assets: OrderedDict[str, Asset] = OrderedDict(); self.instruments: OrderedDict[str, Instrument] = OrderedDict()
         self.patches: OrderedDict[str, Patch] = OrderedDict(); self.wav_files: dict = {}
-        self.settings = dict(keyboard=True, a4=440.0, card_number=100, card_slot="D", device_id=17, profile="xp30")
+        self.settings = dict(keyboard=True, a4=440.0, card_number=100, card_slot="D", device_id=17, profile="xp30", fx_all=True)
         self._cache: OrderedDict = OrderedDict(); self._lock = threading.RLock()
 
     # ---- storage
@@ -143,6 +145,7 @@ class Project:
                 if re.fullmatch(r"[0-9a-f]{64}", h) and f.is_relative_to(p.folder.resolve()): p.wav_files[h] = rel
             p.name = str(d.get("name") or p.name) if p.wav_files else p.name
             p.settings.update(d.get("settings", {}))
+            if "fx_all" not in d.get("settings", {}): p.settings["fx_all"] = not any(p.odd_effects(i) for i in p.instruments.values())      # an older project with different racks on purpose keeps them
             if not 1 <= int(p.settings["card_number"]) <= 127 or p.settings["profile"] not in PROFILES or p.settings["card_slot"] not in tuple("ABCDEFGH") or not 1 <= int(p.settings["device_id"]) <= 32: raise ValueError("bad card settings")
         except (KeyError, TypeError, ValueError) as e: raise ProjectError(f"project.json is damaged: {e}")
         return p
@@ -305,6 +308,17 @@ class Project:
             return smartloop.measure(b, rate, *loop, rate / p["f0"] / 2 ** (rack.moved(r.fx) / 12) if tonal else None, tonal,
                                      smartloop.POLICY.get(a.sound_kind))
         return smartloop.measure(b, rate, *loop, None, False, smartloop.POLICY.get(a.sound_kind))
+
+    # ---- the same effects on a whole instrument
+    def mates(self, aid):
+        """The other sounds of every instrument that uses this one."""
+        return list(dict.fromkeys(z.asset for i in self.instruments.values() if any(q.asset == aid for q in i.zones) for z in i.zones if z.asset != aid))
+
+    def odd_effects(self, ins: Instrument):
+        """Sounds whose effects differ from the ones most of the instrument has."""
+        G = {}
+        for k in dict.fromkeys(z.asset for z in ins.zones): G.setdefault(json.dumps(rack.sounding(self.assets[k].recipe.fx), sort_keys=True), []).append(k)
+        return [k for g in sorted(G.values(), key=len, reverse=True)[1:] for k in g]
 
     # ---- mapping
     def auto_map(self, ids, drum=False):

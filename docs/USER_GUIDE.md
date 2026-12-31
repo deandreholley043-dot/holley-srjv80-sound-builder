@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.13.0. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.15.0. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -162,6 +162,15 @@ Select a sound and open **Dry effects**. The rack runs from top to bottom: an eq
 - The graphs are measured from the real sound and the real effect.
 - **Save preset** keeps a rack. **Apply to** copies it to the selected sounds, a whole instrument or the project, then rechecks every loop.
 
+**Apply effects to all** is on by default. Any change to the rack goes to every sound in the same instrument, at the same settings, so the WAV,
+SFZ and card files all match. One undo takes it back everywhere, and the loops are checked again.
+
+- A sound that is not in an instrument yet changes alone. Make the instrument first, then add effects.
+- Untick it to treat one sound differently. The key map, the card report and the SFZ export then tell you which instruments are mixed.
+- **Make them the same** appears when sounds differ, for example after you add a new one. It copies the selected sound's rack to the rest.
+- **Move the root too** moves every root together. A locked loop stops only changes that would alter a sound's length.
+- An older project that already has different racks inside an instrument opens with this off, so nothing is overwritten.
+
 Your recording is never changed, and everything on this page may go on a card. Chorus, reverb and delay are not here on purpose: the synth
 adds those itself.
 
@@ -268,6 +277,18 @@ Backups made before a write are in the project folder, under `synth backups`. To
 and write it back, or send the file with any SysEx program.
 
 A SYX **bank** file overwrites USER patches as soon as any program sends it. A **single patch** file does not.
+
+## Help improve the app: ratings and the report for Claude
+
+1. In **Sample library**, select a sound, play it, and choose an answer under **How does it sound?** With several sounds selected, all of them get the
+   same answer. Add a short **Rating note**, such as "click at 2 seconds".
+2. Fix what you can by hand. The report shows Claude what the app chose and what you changed.
+3. Press **Report for Claude…**. It takes the first 40 sounds, or the ones you selected. Press **Save report…** and choose a folder.
+4. Attach the ZIP file in your chat with Claude. A large report is saved in several parts of about 25 MB. Attach all of them.
+
+The app stays offline and sends nothing. The report holds your recordings, their names, categories, ratings and settings, and no folder names. Untick
+**Include the recordings** to leave the audio out, but then a fix cannot be tested on your sounds. The library filter can show only sounds that are
+not rated, or only the ones with a problem.
 
 ## Supported synthesizers
 

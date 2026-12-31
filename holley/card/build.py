@@ -193,6 +193,7 @@ def plan(p, opt=None, progress=lambda i, n: True, instruments=None):
     for i in ins:
         layers = card_waves(i); real = len(card_layers(i))
         if not layers: issues.append(Issue("error", i.name, "The instrument has no zones.")); continue
+        if odd := p.odd_effects(i): issues.append(Issue("warning", i.name, f"{len(odd)} sound{'s have' if len(odd) != 1 else ' has'} different effects from the rest: {', '.join(p.assets[k].name for k in odd[:3])}. Open Dry effects to make them the same."))
         if i.rhythm:
             n = len(i.zones) - len(layers); out = [note_name(z.lo) for _, _, _, (z,), _, _ in layers if not 35 <= z.lo <= 98]
             if n: issues.append(Issue("warning", i.name, f"A Rhythm Set plays one sound per key, so {n} softer layer{'s' * (n != 1)} stayed off the card. The hardest hit is used."))

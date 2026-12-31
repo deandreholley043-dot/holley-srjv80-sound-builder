@@ -83,7 +83,8 @@ class FxPage(QWidget):
             for f in fx.LIST:
                 if f.group == g: a = QAction(f.name, self); a.triggered.connect(lambda *_, k=f.key: self.add(k)); q.addAction(a); a.setToolTip(f.about)
         self.b_up = button("▲", lambda: self.shift(-1), tip="Earlier"); self.b_dn = button("▼", lambda: self.shift(1), tip="Later"); self.b_rm = button("Remove", self.remove); [b.setAccessibleName(t) for b, t in ((self.b_up, "Move earlier"), (self.b_dn, "Move later"))]; [b.setFixedWidth(38) or b.setStyleSheet("padding:6px 0") for b in (self.b_up, self.b_dn)]
-        self.count = label("", "muted", True); f = card(label("Rack", "h"), self.l, row(self.b_add, self.b_up, self.b_dn, self.b_rm, space=5), self.count); f.setFixedWidth(282); f.layout().setStretch(1, 1); H.addWidget(f)
+        self.count = label("", "muted", True); self.all = QCheckBox("Apply effects to all"); self.all.setToolTip("Every sound in the same instrument gets the same effects at the same settings"); self.all.clicked.connect(self._link); self.who = label("", "muted", True); self.b_same = button("Make them the same", lambda: self.spread(self.m.p.mates(self.m.cur.id))); self.b_same.hide(); self.check = None
+        f = card(label("Rack", "h"), self.l, row(self.b_add, self.b_up, self.b_dn, self.b_rm, space=5), self.count, self.all, self.who, self.b_same); f.setFixedWidth(282); f.layout().setStretch(1, 1); H.addWidget(f)
         self.sc = QScrollArea(); self.sc.setWidgetResizable(True); self.sc.setFixedWidth(364); self.sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); H.addWidget(self.sc)
         R = QVBoxLayout(); R.setSpacing(6); H.addLayout(R, 1); self.g, self.ov, self.sp = Graph(), Overlay(), SpectrumView(); self.read = label("", "muted", True); R.addWidget(self.g, 5); R.addWidget(self.read); R.addWidget(self.ov, 3); R.addWidget(self.sp, 4)
         self.ab = QButtonGroup(self); q = []
@@ -96,6 +97,7 @@ class FxPage(QWidget):
     def enable(self, b):
         a = bool(self.m.cur); s = 0 < self._slot() + 1; n = len(self.d["slots"])
         for w in (self.on, self.pre, self.b_save, self.l, self.sc): w.setEnabled(a)
+        self._who(b)
         self.b_add.setEnabled(a and n < fx.MAX_SLOTS); self.b_rm.setEnabled(a and s); self.b_up.setEnabled(a and s and self._slot() > 0); self.b_dn.setEnabled(a and s and self._slot() < n - 1); self.b_fit.setEnabled(b); self.b_turn.setEnabled(b); self.b_all.setEnabled(a and b and bool(fx.sounding(self.d))); self.b_del.setVisible(self.pre.currentData() in self._mine())
     def refill(self):
         """Called after every project change. Only rebuilds when the rack really differs from what is on screen."""
@@ -106,6 +108,50 @@ class FxPage(QWidget):
         self.enable(self.m.busy is None)
         if self.m.stack.currentWidget() is self: self.draw()
     def shown(self): self.refill()
+
+    # ---------------------------------------------------------------- the same effects on the whole instrument
+    def linked(self): return bool(self.m.p.settings.get("fx_all", True))
+    def _who(self, b):
+        P, a = self.m.p, self.m.cur; M = P.mates(a.id) if a else []; I = [i.name for i in P.instruments.values() if a and any(z.asset == a.id for z in i.zones)]; mine = fx.sounding(a.recipe.fx) if a else {}; odd = sum(fx.sounding(P.assets[i].recipe.fx) != mine for i in M)
+        self.all.setChecked(self.linked()); self.all.setEnabled(b); name = I[0] if len(I) == 1 else f"{len(I)} instruments"
+        t = "" if not a else "This sound is not in an instrument yet, so changes stay on it alone." if not M else f"{odd} of the {len(M)} other sounds in {name} {'have' if odd != 1 else 'has'} different effects." if odd else f"All {len(M) + 1} sounds in {name} have the same effects."
+        if odd and self.linked(): t += " Your next change here copies this rack to them."
+        self.who.setText(t); self.who.setStyleSheet(f"color:{WARN if odd else MUTED}"); self.b_same.setVisible(bool(odd)); self.b_same.setEnabled(b)
+    def _link(self, v):
+        self.m.p.settings["fx_all"] = bool(v); self.m.t_save.start(); self._who(self.m.busy is None); self.m.say("Changes here now go to every sound in the instrument" if v else "Changes here now stay on the selected sound")
+    def _same(self, d, root=False):
+        """Recipes that give the rest of the instrument rack d -> {id: recipe}, or None when a locked loop would have to move."""
+        P = self.m.p; out = {}
+        if not self.linked(): return out
+        for i in P.mates(self.m.cur.id):
+            b = P.assets[i]; n = fx.moved_to(d, b.recipe.fx)
+            if b.loop_state == "locked" and fx.frames(n, 1000) != fx.frames(b.recipe.fx, 1000): self.m.say(f"The loop of {b.name} is locked. Unlock it in the analyzer, or untick Apply effects to all.", WARN); return None
+            r = carry_loop(b.recipe, replace(b.recipe, fx=n), b.frames, b.rate); r = self._rooted(r) if root and r.pitched else r
+            if r != b.recipe: out[i] = r
+        return out
+    def _rooted(self, r):
+        v = r.root + r.cents / 100 + fx.offset(r.fx); k = int(np.clip(round(v), 0, 127)); return replace(r, fx={**r.fx, "rooted": fx.moved(r.fx)} if r.fx else r.fx, root=k, cents=round(float(np.clip((v - k) * 100, -100, 100)), 1))
+    def _recheck(self, ids):
+        """Check the loops of the other sounds in the background. A newer change replaces an unfinished check."""
+        P = self.m.p; L = {i: P.assets[i].recipe for i in ids if P.assets[i].loop_state in ("passed", "review") and P.assets[i].recipe.looped}; todo = set(ids)
+        if self.check: self.check[0].cancel = True; L = {**{i: P.assets[i].recipe for i in self.check[1] if i in P.assets and P.assets[i].recipe.looped}, **L}
+        self.check = None
+        if not L: self.m.say(f"Same effects on {len(todo) + 1} sounds"); return
+        def work(j):
+            out = {}
+            for i, r in L.items():
+                if j.cancel: break
+                out[i] = P.check_loop(P.assets[i], r)
+            return out
+        def done(out):
+            if job.cancel: return
+            self.check = None; bad = 0
+            for i, c in out.items():
+                a = P.assets.get(i)
+                if a and c and a.recipe == L[i] and a.loop_state in ("passed", "review"): a.loop_state = "passed" if c.passed else "review"; bad += not c.passed
+            self.m.t_save.start(); self.m.lib.refill(); self.m.say(f"Same effects on {len(todo) + 1} sounds" + (f"; {bad} loop{'s need' if bad != 1 else ' needs'} another look" if bad else ", loops still pass"), WARN if bad else MINT)
+        def fail(e): self.check = None; self.m.error("The effects do not work on every sound", e)
+        job = self.m.run(work, done, fail=fail); self.check = (job, list(L))
     def _post(self): return self.d["eq"]["post"]
     def _slot(self): """Index into slots for the chosen row, -1 for the equalizer"""; n = len(self.d["slots"]); return (-1 if self.sel == n else self.sel) if self._post() else self.sel - 1
     def _row(self, slot): return (len(self.d["slots"]) if slot < 0 else slot) if self._post() else slot + 1
@@ -115,7 +161,11 @@ class FxPage(QWidget):
         if not a or not self.dirty or a.id != self.aid: return
         self.dirty = False; d = fx.clean(self.d); d = {} if not fx.sounding(d) and not d["slots"] and d["eq"] == fx.new_eq() and not d["rooted"] else d
         if a.loop_state == "locked" and fx.frames(d, 1000) != fx.frames(a.recipe.fx, 1000): self.m.say("The loop is locked. Unlock it in the analyzer before changing the length.", WARN); self.refill(); return
-        if d != a.recipe.fx: self.m.edit(a, fx=d)
+        if d != a.recipe.fx:
+            also = self._same(d)
+            if also is None: self.refill(); return
+            self.m.edit(a, also=also, fx=d)
+            if also: self._recheck(also)
         else: self.draw()
         self.enable(self.m.busy is None)
 
@@ -252,7 +302,9 @@ class FxPage(QWidget):
         if not self.without: return r
         v = r.root + r.cents / 100 - (r.fx or {}).get("rooted", 0.0); k = int(np.clip(round(v), 0, 127)); return carry_loop(r, replace(r, fx={}, root=k, cents=(v - k) * 100), a.frames, a.rate)
     def _root(self):
-        a = self.m.cur; s = fx.offset(a.recipe.fx); r = a.recipe; v = r.root + r.cents / 100 + s; k = int(np.clip(round(v), 0, 127)); self.d["rooted"] = fx.moved(a.recipe.fx); self.m.edit(a, fx=fx.clean(self.d), root=k, cents=round(float(np.clip((v - k) * 100, -100, 100)), 1)); self.m.say("Root moved to follow the pitch")
+        self.commit(); a = self.m.cur; also = self._same(a.recipe.fx, True)
+        if also is None: return
+        n = self._rooted(a.recipe); self.d["rooted"] = n.fx["rooted"]; self.m.edit(a, also=also, fx=n.fx, root=n.root, cents=n.cents); self.m.say("Root moved to follow the pitch" + (f" on {len(also) + 1} sounds" if also else ""))
 
     def _turn(self):
         self.commit(); a = self.m.cur; r = a.recipe; sec = (r.loop_end - r.loop_start) / out_rate(r, a.rate); self.d = fx.fit_turns(self.d, sec); self._editor(); self.touch(); self.commit(); self.m.say(f"Speed matched to the {sec:.2f} s loop. A longer loop allows slower movement.")
@@ -262,7 +314,10 @@ class FxPage(QWidget):
         def done(v):
             if a.recipe != r: return
             if not v: self.m.say("No clean loop fits after this sweep. Hold the note longer when sampling, or sweep with the synth's filter in the four-tone patch editor.", WARN); return
-            d, l = v; n = replace(r); apply_loop(n, l, out_rate(r, a.rate)); self.m.edit(a, "passed", fx=d, loop_start=n.loop_start, loop_end=n.loop_end, loop_style=n.loop_style, crossfade_ms=n.crossfade_ms); self.m.say(f"The sweep now takes {fx.sweep_time(d):.2f} s" + (f" instead of {t0:.2f} s" if fx.sweep_time(d) < t0 - .005 else "") + ", and the loop starts after it. For longer sweeps, use the filter in the four-tone patch editor.")
+            d, l = v; n = replace(r); apply_loop(n, l, out_rate(r, a.rate)); also = self._same(d)
+            if also is None: return
+            self.m.edit(a, "passed", also=also, fx=d, loop_start=n.loop_start, loop_end=n.loop_end, loop_style=n.loop_style, crossfade_ms=n.crossfade_ms); self.m.say(f"The sweep now takes {fx.sweep_time(d):.2f} s" + (f" instead of {t0:.2f} s" if fx.sweep_time(d) < t0 - .005 else "") + ", and the loop starts after it. For longer sweeps, use the filter in the four-tone patch editor.")
+            if also: self._recheck(also)
         self.m.run(lambda j: P.fit_sweep(a, r, j.progress), done, "Fitting the sweep and the loop", fail=lambda e: self.m.say("Cancelled", WARN) if isinstance(e, InterruptedError) else self.m.error("The sweep could not be fitted", e), exclusive=True)
 
     # ---------------------------------------------------------------- graphs

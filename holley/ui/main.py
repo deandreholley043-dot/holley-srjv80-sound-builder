@@ -7,7 +7,7 @@ import numpy as np
 from PySide6.QtCore import (Qt, QObject, QRunnable, QThreadPool, QTimer, Signal, QSettings, QStandardPaths, QUrl, QEvent, QSignalBlocker)
 from PySide6.QtGui import QAction, QColor, QIcon, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import *
-from .. import APP_NAME, __version__, DSP_VERSION, tones
+from .. import APP_NAME, __version__, DSP_VERSION, feedback, tones
 from ..analysis import KINDS, note_name, db, spectrum
 from ..engine import Engine, MidiIn, MidiOut, Sound
 from ..midi.link import Link
@@ -219,14 +219,17 @@ class Main(QMainWindow):
     def undo(self): self.fxp.commit(); self._swap(self.undo_, self.redo_)
     def redo(self): self.fxp.commit(); self._swap(self.redo_, self.undo_)
 
-    def edit(self, a, state=None, **k):
-        """Change recipe fields of one sound."""
+    def edit(self, a, state=None, also=None, **k):
+        """Change recipe fields of one sound. `also` holds finished recipes for other sounds, changed in the same undo step."""
         new = replace(a.recipe, **k)
-        if new == a.recipe and (state is None or state == a.loop_state): return
+        if new == a.recipe and not also and (state is None or state == a.loop_state): return
         self.checkpoint(); carry_loop(a.recipe, new, a.frames, a.rate)
         if new.loop_style not in ONESHOT and not new.looped: new.loop_style = "oneshot"; state = state or "none"; self.say("The loop no longer fits, so it was removed", WARN)
         a.recipe = new
         if state: a.loop_state = state
+        for i, r in (also or {}).items():
+            if r.loop_style not in ONESHOT and not r.looped: r.loop_style = "oneshot"; self.p.assets[i].loop_state = "none"
+            self.p.assets[i].recipe = r
         self.changed(); self.wave.reload(True)
 
     def refresh(self): self.lib.refill(); self.map.refill(); self.rom.refill(); self.pat.refill(); self.lay.refill(); self.fxp.refill()
@@ -422,21 +425,22 @@ class Library(QWidget):
     def __init__(self, m):
         super().__init__(); self.m = m; V = QVBoxLayout(self); V.setContentsMargins(0, 0, 0, 0); V.setSpacing(8)
         self.b_imp = button("Import WAV or SFZ…", self.import_files, True, "Ctrl+I, or drop files on the window"); self.b_loop = button("Find loops", self.batch_loops, tip="Smart Loop for the selected sounds. Only loops that pass every check are applied.")
-        self.b_prep = button("Set to 32 kHz mono", self.prep, tip="Recommended SR-JV80 authoring format. Originals are not changed."); self.b_exp = button("Export WAV…", self.export); self.b_rem = button("Remove", self.remove, tip="Removes from the list; the original stays in the project folder")
-        V.addLayout(row(self.b_imp, self.b_loop, self.b_prep, self.b_exp, self.b_rem))
+        self.b_prep = button("Set to 32 kHz mono", self.prep, tip="Recommended SR-JV80 authoring format. Originals are not changed."); self.b_exp = button("Export WAV…", self.export); self.b_rep = button("Report for Claude…", self.report, tip="Save sounds, ratings and your changes in a file for Claude, to improve this software. Nothing is sent."); self.b_rem = button("Remove", self.remove, tip="Removes from the list; the original stays in the project folder")
+        V.addLayout(row(self.b_imp, self.b_loop, self.b_prep, self.b_exp, self.b_rep, self.b_rem))
         self.q = QLineEdit(); self.q.setPlaceholderText("Search name, category or note"); self.q.setClearButtonEnabled(True); self.q.textChanged.connect(self.refill)
-        self.f = QComboBox(); self.f.addItem("All sounds", ""); self.f.addItem("Favorites", "fav"); self.f.addItem("Needs review", "review"); [self.f.addItem(v, k) for k, v in KINDS.items()]; self.f.currentIndexChanged.connect(self.refill); h = row(self.q, self.f, stretch=False); h.setStretch(0, 1); V.addLayout(h)
+        self.f = QComboBox(); self.f.addItem("All sounds", ""); self.f.addItem("Favorites", "fav"); self.f.addItem("Needs review", "review"); self.f.addItem("Not rated", "unrated"); self.f.addItem("Rated with a problem", "bad"); [self.f.addItem(v, k) for k, v in KINDS.items()]; self.f.currentIndexChanged.connect(self.refill); h = row(self.q, self.f, stretch=False); h.setStretch(0, 1); V.addLayout(h)
         self.t = table(self.COLS, 1); self.t.setSelectionMode(QAbstractItemView.ExtendedSelection); self.t.setAccessibleName("Sounds"); self.t.itemSelectionChanged.connect(self._sel); self.t.cellDoubleClicked.connect(lambda *_: m.nav.setCurrentRow(1)); self.t.cellClicked.connect(self._star)
         self.empty = QWidget(); e = QVBoxLayout(self.empty); e.addStretch(1); l = label("No sounds yet", "h"); l.setAlignment(Qt.AlignCenter); e.addWidget(l); l = label("Import your own recordings, or drop WAV and SFZ files here.", "muted"); l.setAlignment(Qt.AlignCenter); e.addWidget(l)
         r = QHBoxLayout(); r.addStretch(1); r.addWidget(button("Add demo sounds", self.demo, tip="Seven original synthetic sounds to try things out")); r.addStretch(1); e.addLayout(r); e.addStretch(1)
         self.st = QStackedWidget(); self.st.addWidget(self.t); self.st.addWidget(self.empty); V.addWidget(self.st, 1)
         self.name = QLineEdit(); self.name.editingFinished.connect(lambda: self._meta("name", self.name)); self.cat = QLineEdit(); self.cat.setPlaceholderText("For example LinnDrum, Strings, My synth"); self.cat.editingFinished.connect(lambda: self._meta("category", self.cat))
-        self.rights = QLineEdit(); self.rights.setPlaceholderText("For example: recorded by me, 2026"); self.rights.editingFinished.connect(lambda: self._meta("rights", self.rights)); self.info = label("", "muted", True); g = QGridLayout(); g.setHorizontalSpacing(8)
-        for i, (t, w) in enumerate((("Name", self.name), ("Category", self.cat), ("Source and rights", self.rights))): l = label(t, "muted"); l.setBuddy(w); g.addWidget(l, 0, i); g.addWidget(w, 1, i); w.setAccessibleName(t)
+        self.rights = QLineEdit(); self.rights.setPlaceholderText("For example: recorded by me, 2026"); self.rights.editingFinished.connect(lambda: self._meta("rights", self.rights)); self.rate = QComboBox(); [self.rate.addItem(v, k) for k, v in feedback.RATINGS.items()]; self.rate.activated.connect(self._rate); self.rate.setToolTip("Rates every selected sound"); self.note = QLineEdit(); self.note.setPlaceholderText("For example: click at 2 seconds"); self.note.editingFinished.connect(lambda: self._meta("note", self.note))
+        self.info = label("", "muted", True); g = QGridLayout(); g.setHorizontalSpacing(8)
+        for i, (t, w) in enumerate((("Name", self.name), ("Category", self.cat), ("Source and rights", self.rights), ("How does it sound?", self.rate), ("Rating note", self.note))): l = label(t, "muted"); l.setBuddy(w); g.addWidget(l, 0, i); g.addWidget(w, 1, i); w.setAccessibleName(t)
         self.detail = card(g, self.info); V.addWidget(self.detail)
 
     def enable(self, b):
-        n = len(self.ids()); self.b_imp.setEnabled(b)
+        n = len(self.ids()); self.b_imp.setEnabled(b); self.b_rep.setEnabled(b and bool(self.m.p.assets)); self.rate.setEnabled(b)
         for w in (self.b_loop, self.b_prep, self.b_exp, self.b_rem): w.setEnabled(b and n > 0)
     def ids(self): return [self.t.item(i.row(), 1).data(Qt.UserRole) for i in self.t.selectionModel().selectedRows()] if self.m.p.assets else []
 
@@ -444,7 +448,7 @@ class Library(QWidget):
         keep = set(self.ids()) or ({self.m.cur.id} if self.m.cur else set()); q, f = self.q.text().lower(), self.f.currentData(); A = []
         for a in list(self.m.p.assets.values()):
             r = a.recipe; root = note_name(r.root) if r.pitched else ""
-            if f == "fav" and not a.favorite or f == "review" and a.loop_state != "review" or f in KINDS and a.sound_kind != f: continue
+            if f == "fav" and not a.favorite or f == "review" and a.loop_state != "review" or f == "unrated" and a.rating or f == "bad" and a.rating in ("", "good") or f in KINDS and a.sound_kind != f: continue
             if q and q not in f"{a.name} {a.category} {root} {KINDS[a.sound_kind]}".lower(): continue
             A.append((a, root))
         with QSignalBlocker(self.t):
@@ -469,11 +473,19 @@ class Library(QWidget):
         if not a or getattr(a, k) == w.text().strip() or (k == "name" and not w.text().strip()): return
         self.m.checkpoint(); setattr(a, k, w.text().strip()); self.m.changed(False)
 
+    def _rate(self, _):
+        v = self.rate.currentData(); ids = self.ids() or ([self.m.cur.id] if self.m.cur else []); ids = [i for i in ids if self.m.p.assets[i].rating != v]
+        if not ids: return
+        self.m.checkpoint()
+        for i in ids: self.m.p.assets[i].rating = v
+        self.m.changed(False); n = sum(bool(a.rating) for a in self.m.p.assets.values()); self.m.say(f"{n} of {len(self.m.p.assets)} sounds rated")
+
     def show_detail(self):
         a = self.m.cur; self.detail.setVisible(bool(a))
         if not a: return
-        for w, v in ((self.name, a.name), (self.cat, a.category), (self.rights, a.rights)):
+        for w, v in ((self.name, a.name), (self.cat, a.category), (self.rights, a.rights), (self.note, a.note)):
             if not w.hasFocus() or w.property("aid") != a.id: w.setText(v); w.setProperty("aid", a.id)
+        self.rate.setCurrentIndex(max(0, self.rate.findData(a.rating)))
         L, k = a.analysis["levels"], a.analysis["kind"]; bits = [f"{KINDS[k['kind']]} ({k['reason'].lower()})", f"peak {L['peak_db']:.1f} dB, average {L['rms_db']:.1f} dB", f"{a.frames:,} frames, {a.data_bytes / 1024:,.0f} KB"]
         if L["clipped"]: bits.append(f"{L['clipped']} samples at full scale")
         if L.get("stereo_correlation", 1) < 0: bits.append("left and right partly cancel in mono")
@@ -563,6 +575,8 @@ class Library(QWidget):
             else: self.m.say(f"Exported {len(r)} of {len(ids)} WAV files")
         self.m.run(lambda j: P.export_wavs(ids, f, bits, fmt, cut, j.progress), done, "Exporting", exclusive=True)
 
+    def report(self): self.dlg = ReportDialog(self); self.dlg.open()
+
     def remove(self):
         ids = set(self.ids()); P = self.m.p; used = {i.name for i in P.instruments.values() for z in i.zones if z.asset in ids}
         if used and QMessageBox.question(self, APP_NAME, f"Also remove these sounds from {', '.join(sorted(used))}?") != QMessageBox.Yes: return
@@ -570,6 +584,29 @@ class Library(QWidget):
         for i in ids: P.assets.pop(i)
         for i in P.instruments.values(): i.zones = [z for z in i.zones if z.asset not in ids]
         self.m.cur = None; self.t.clearSelection(); self.m.changed(False); self.m.select(next(iter(P.assets), None)); self.refill(); self.m.say(f"Removed {len(ids)}. Undo brings them back.")
+
+
+class ReportDialog(QDialog):
+    """Which sounds go into the report for Claude, and what it holds."""
+    def __init__(self, lib):
+        super().__init__(lib); self.lib, self.m = lib, lib.m; self.setWindowTitle("Report for Claude"); self.setMinimumWidth(560); V = QVBoxLayout(self); V.setSpacing(10); self.sel = lib.ids(); n = len(self.m.p.assets)
+        V.addWidget(label("Saves what the app decided, what you changed and your ratings, so Claude can improve a later version. Attach the file in your chat with Claude.", None, True))
+        self.which = QComboBox(); self.which.addItem("The first sounds in the project", "first")
+        if len(self.sel) > 1: self.which.addItem(f"The {len(self.sel)} selected sounds", "sel"); self.which.setCurrentIndex(1)
+        self.which.setAccessibleName("Sounds"); self.n = QSpinBox(); self.n.setRange(1, max(1, min(n, 500))); self.n.setValue(min(40, max(1, n))); self.n.setAccessibleName("How many"); V.addLayout(row(label("Sounds"), self.which, self.n))
+        self.audio = QCheckBox("Include the recordings (needed to test a fix on your sounds)"); self.audio.setChecked(True); V.addWidget(self.audio); self.say = QLineEdit(); self.say.setPlaceholderText("Anything else? For example: pads loop too early"); self.say.setAccessibleName("Comment"); V.addWidget(self.say)
+        self.info = label("", None, True); V.addWidget(self.info); V.addWidget(label("The app sends nothing. It only saves the file. The names of your sounds are in it, but no folder names.", "muted", True))
+        ok = button("Save report…", self._save, True); ok.setDefault(True); V.addLayout(row(ok, button("Cancel", self.reject)))
+        self.which.currentIndexChanged.connect(self._show); self.n.valueChanged.connect(self._show); self.audio.toggled.connect(self._show); self._show()
+    def ids(self): return self.sel if self.which.currentData() == "sel" else list(self.m.p.assets)[:self.n.value()]
+    def _show(self, *_):
+        P = self.m.p; self.n.setEnabled(self.which.currentData() == "first"); ids = [i for i in self.ids() if P.path(P.assets[i]).exists()]; k = sum(bool(P.assets[i].rating) for i in ids); parts = len(feedback.split(P, ids, self.audio.isChecked())); mb = sum(P.path(P.assets[i]).stat().st_size for i in ids) / 1e6 if self.audio.isChecked() else 0
+        self.info.setText(f"{len(ids)} sounds, {k} rated" + (f", up to {mb:.0f} MB" if mb >= 1 else "") + (f" in {parts} files. Attach all of them." if parts > 1 else ".") + (" Rate more of them in the library first if you can: ratings help the most." if k < len(ids) / 2 else "")); self.info.setStyleSheet(f"color:{WARN if k < len(ids) / 2 else MINT}")
+    def _save(self):
+        m, P, ids = self.m, self.m.p, self.ids(); f = QFileDialog.getExistingDirectory(self, "Save the report in", m.st.value("export_dir", str(Path.home())))
+        if not f: return
+        m.st.setValue("export_dir", f); text, audio = self.say.text(), self.audio.isChecked(); self.accept(); m.save()
+        m.run(lambda j: feedback.write(P, ids, f, text, audio, j.progress), lambda L: m.say(f"Saved {L[0].name}" + (f" and {len(L) - 1} more" if len(L) > 1 else "") + ". Attach it in your chat with Claude."), "Making the report", fail=lambda e: m.say("Report cancelled", WARN) if isinstance(e, InterruptedError) else m.error("The report could not be saved", e), exclusive=True)
 
 
 class ExportDialog(QDialog):
@@ -748,6 +785,7 @@ class MapPage(QWidget):
         self._fields(); pr = P.map_problems(I) if I else []
         if not I: self.msg.setText("Select sounds in the Sample library, then choose New from selected or New piano."); self.msg.setStyleSheet(f"color:{MUTED}")
         else: self.msg.setText("Check the map: " + ". ".join(pr[:4]) if pr else f"{len({z.lo for z in Z})} drums on their standard keys. MIDI channel 10 always plays this kit." if I.rhythm and Z else "Every mapped key plays one sound." if Z else "This instrument has no zones yet."); self.msg.setStyleSheet(f"color:{WARN if pr else MINT}")
+        if odd := P.odd_effects(I) if I else []: self.msg.setText(self.msg.text() + f" {len(odd)} sound{'s have' if len(odd) != 1 else ' has'} different effects. See Dry effects."); self.msg.setStyleSheet(f"color:{WARN}")
     def _z(self): i = self.t.currentRow(); return self.m.ins.zones[i] if self.m.ins and 0 <= i < len(self.m.ins.zones) else None
     def _fields(self):
         z = self._z(); q0 = self.quiet; self.quiet = True
@@ -851,8 +889,8 @@ class MapPage(QWidget):
         if d.exec() != QDialog.Accepted: return
         f = QFileDialog.getExistingDirectory(self, "Export the instrument folder to", self.m.st.value("export_dir", str(Path.home())))
         if not f: return
-        self.m.st.setValue("export_dir", f); bits, _, cut = d.choice(); I = copy.deepcopy(self.m.ins); P = self.m.p
-        self.m.run(lambda j: P.export_sfz(I, f, bits, cut), lambda p: self.m.say(f"Exported to {p}"), "Exporting", exclusive=True)
+        self.m.st.setValue("export_dir", f); bits, _, cut = d.choice(); I = copy.deepcopy(self.m.ins); P = self.m.p; odd = P.odd_effects(I)
+        self.m.run(lambda j: P.export_sfz(I, f, bits, cut), lambda p: self.m.say(f"Exported to {p}" + (f". {len(odd)} of its sounds have different effects" if odd else ""), WARN if odd else MINT), "Exporting", exclusive=True)
 
 
 # ==================================================================== settings
