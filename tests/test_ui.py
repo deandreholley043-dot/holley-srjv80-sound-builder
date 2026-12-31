@@ -246,3 +246,14 @@ def test_stereo_on_mapping_card_and_patch_pages(ui, tmp_path):
     ui.undo(); ui.wait(); q = next(iter(ui.p.patches.values())); assert not ui.p.instruments["w"].stereo and q.t(0, "tone_pan") == 64 and ui.p.assets[ids[0]].recipe.channels == "average"
     ui.goto(ui.rom); ui.wait(); ui.rom.b_st.click(); ui.wait(lambda: ui.p.instruments["w"].stereo and not ui.busy); assert ui.rom.t.item(0, 4).text() == "Stereo"; ui.rom.preview(); ui.wait(lambda: ui.rom.card is not None and not ui.busy); assert ui.rom.w.rowCount() == 2
     ui.goto(ui.map); ui.wait(); ui.map.c_st.click(); ui.wait(lambda: not ui.p.instruments["w"].stereo and not ui.busy); assert not ui.map.c_st.isChecked()
+
+
+def test_save_space_dialog(ui, tmp_path):
+    import sys; sys.path.insert(0, os.path.dirname(__file__)); from test_stereo import tone
+    from holley.wavio import write_wav
+    from holley.project import Instrument, Zone
+    write_wav(tmp_path / "Dark.wav", tone(130.81, 2)[:, :1], 32000, 24); write_wav(tmp_path / "Air.wav", np.random.default_rng(1).normal(0, .1, (40000, 1)), 32000, 24); d, b = (ui.p.import_wav(tmp_path / f"{n}.wav").id for n in ("Dark", "Air"))
+    ui.p.instruments["x"] = Instrument("x", "X", [Zone(d, 0, 60), Zone(b, 61, 127)]); ui.changed(); ui.goto(ui.rom); ui.wait(); ui.rom.b_sm.click(); ui.wait(lambda: hasattr(ui.rom, "dlg")); D = ui.rom.dlg
+    assert [r["id"] for r in D.rows] == [d, b] and not D.t.item(1, 0).flags() & Qt.ItemIsUserCheckable and D.t.item(1, 0).data(Qt.CheckStateRole) is None; D.b_half.click(); ui.engine.render(64); assert ui.engine.active == 1; D.b_full.click(); ui.engine.render(64)
+    D.t.selectRow(1); assert not D.b_half.isEnabled() and D.b_full.isEnabled(); D.b_all.click(); assert D.ids() == [d] and "saving" in D.sum.text(); D.b_ok.click(); ui.wait(); assert ui.p.assets[d].half_rate and not ui.p.assets[b].half_rate
+    ui.undo(); ui.wait(); assert not ui.p.assets[d].half_rate

@@ -5,7 +5,8 @@ from PySide6.QtCore import Qt, QRectF, QTimer
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import *
 from ..card import build, plan, CardError, Issue, image, reader
-from ..card.build import options
+from ..card.build import finish, options, rendered
+from ..card.half import verdict, treble
 from ..project import safe_name
 from ..stereo import advice
 from .theme import DEEP, ERR, LINE, MINT, MUTED, PANEL, PRIMARY, TEXT, WARN
@@ -33,8 +34,8 @@ class CardPage(QWidget):
         super().__init__(); self.m = m; self.quiet = False; self.card = None; self.stale = False; self.planned = -1; self.free = None; V = QVBoxLayout(self); V.setContentsMargins(0, 0, 0, 0); V.setSpacing(8)
         self.b_build = button("Build BIN…", self.build, True, "Makes the 8 MB card image. It is saved only if every check passes."); self.b_prev = button("Preview card", self.preview, tip="Builds in memory, then plays the decoded card sounds on the keyboard"); self.b_open = button("Open BIN…", self.open, tip="Look inside a card image and play its waves")
         self.bright = QCheckBox("Brighten for the synth"); self.bright.setToolTip("Roland's playback softens highs, by about 4 dB at 8 kHz. This boosts them beforehand to compensate.\nNot proven on hardware yet, so compare both on a real card."); self.bright.clicked.connect(self._bright)
-        self.pats = QCheckBox("Store patches on the card (experimental)"); self.pats.setToolTip("Also writes your XP-30 patches into the card's own patch table, like Roland's boards.\nThe format is well documented by others but untested on an XP-30. The SYX bank stays the main copy."); self.pats.clicked.connect(self._pats)
-        self.b_st = button("Stereo where it helps", self.stereo, tip="Measures every instrument and keeps left and right only where they really differ. Uses twice the space for those."); V.addLayout(row(self.b_build, self.b_prev, self.b_open, self.b_st, self.bright, self.pats)); self.cap = CapacityView(); self.l_cap = label("", None, True); V.addWidget(card(self.l_cap, self.cap))
+        self.pats = QCheckBox("Patches on card"); self.pats.setToolTip("Experimental. Also writes your XP-30 patches into the card's own patch table, like Roland's boards.\nThe format is well documented by others but untested on an XP-30. The SYX bank stays the main copy."); self.pats.clicked.connect(self._pats)
+        self.b_st = button("Stereo where it helps", self.stereo, tip="Measures every instrument and keeps left and right only where they really differ. Uses twice the space for those."); self.b_sm = button("Save space…", self.space, tip="Lists the dark sounds that can be stored at half rate, for half the space"); V.addLayout(row(self.b_build, self.b_prev, self.b_open, self.b_st, self.b_sm, self.bright, self.pats)); self.cap = CapacityView(); self.l_cap = label("", None, True); V.addWidget(card(self.l_cap, self.cap))
         self.t = table(["On card", "Instrument", "Name on card", "Zones", "Sides"], 1); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.setAccessibleName("Instruments for the card"); self.t.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed); self.t.itemChanged.connect(self._edited)
         self.w = table(["No.", "Wave", "Velocity", "Sounds"], 3); self.w.setSelectionMode(QAbstractItemView.SingleSelection); self.w.setAccessibleName("Waves on the card"); self.w.itemSelectionChanged.connect(self._wave); self.l_w = label("Card preview", "h"); self.l_w2 = label("", "muted", True)
         L = QWidget(); a = QVBoxLayout(L); a.setContentsMargins(0, 0, 0, 0); a.addWidget(label("Instruments", "h")); a.addWidget(self.t, 1); R = QWidget(); a = QVBoxLayout(R); a.setContentsMargins(0, 0, 0, 0); a.addWidget(self.l_w); a.addWidget(self.l_w2); a.addWidget(self.w, 1)
@@ -43,7 +44,7 @@ class CardPage(QWidget):
         self.timer = QTimer(self, singleShot=True, interval=350, timeout=self.check); self._messages([]); self._waves()
 
     def opts(self): return options(self.m.p)
-    def enable(self, b): n = any(i.on_card for i in self.m.p.instruments.values()); self.b_build.setEnabled(b and n); self.b_prev.setEnabled(b and n); self.b_open.setEnabled(b); self.t.setEnabled(b); self.b_st.setEnabled(b and n); self.bright.setEnabled(b); self.pats.setEnabled(b)
+    def enable(self, b): n = any(i.on_card for i in self.m.p.instruments.values()); self.b_build.setEnabled(b and n); self.b_prev.setEnabled(b and n); self.b_open.setEnabled(b); self.t.setEnabled(b); self.b_st.setEnabled(b and n); self.b_sm.setEnabled(b and n); self.bright.setEnabled(b); self.pats.setEnabled(b)
 
     def refill(self):
         """Called after any project change."""
@@ -75,6 +76,17 @@ class CardPage(QWidget):
         P = self.m.p; I = [i for i in P.instruments.values() if i.on_card and i.zones and not i.rhythm and not i.stereo]; L = [i for i in I if advice(P, i)[0]]
         if L: self.m.map.make_stereo(L, True)
         else: self.m.say("Nothing to change: no other instrument on the card gains from stereo. Hover over Stereo on the mapping page to see why.")
+
+    def space(self):
+        P, o = self.m.p, self.opts()
+        def done(L): self.dlg = SpaceDialog(self, L); self.dlg.open()
+        self.m.run(lambda j: scan(P, o, j.progress), done, "Measuring the treble in each sound", exclusive=True, fail=lambda e: self.m.say("Cancelled", WARN) if isinstance(e, InterruptedError) else self.m.error("The sounds could not be measured", e))
+    def set_half(self, ids):
+        P = self.m.p; was = {k for k, a in P.assets.items() if a.half_rate}; ids = set(ids)
+        if was == ids: self.m.say("No change"); return
+        self.m.checkpoint()
+        for k, a in P.assets.items(): a.half_rate = k in ids
+        self.m.changed(False); self.m.say(f"{len(ids)} sound{'s' * (len(ids) != 1)} will be stored at half rate. Preview card plays them as they will be stored." if ids else "Every sound is stored at full rate")
 
     # ---- checking
     def check(self):
@@ -138,3 +150,54 @@ class CardPage(QWidget):
             if k not in made: x, l = reader.playback(c, s); made[k] = Sound.make(x[:, None].clip(-4, 4), c.rate or 32000, s.pitch, "forward" if l else "oneshot", *(l or (0, 0)), hold=not l)
             out.append((lo, hi, 1, 127, made[k]))
         return out
+
+
+def scan(p, o, progress=lambda i, n: True):
+    """Every sound that goes on the card, darkest first, with what half rate would save."""
+    wide = {}
+    for i in p.instruments.values():
+        if i.on_card:
+            for z in i.zones: wide[z.asset] = wide.get(z.asset, False) or i.stereo and not i.rhythm
+    out = []
+    for n, (k, st) in enumerate(wide.items()):
+        if not progress(n, len(wide)): raise InterruptedError("Cancelled")
+        a = p.assets[k]
+        try: w = rendered(p, a, [], st)
+        except (OSError, ValueError): w = None
+        if not w: continue
+        d = treble(w[1]); root = w[0].root if w[0].pitched else 60; ok, why = verdict(d, root); full = finish(a, o, w, False, []); small = finish(a, o, w, True, []) if ok else {}
+        kb = lambda P_: sum(-(-len(q.x) // 32) * 32 for q in P_.values()) / 1024
+        out.append(dict(id=k, name=a.name, on=a.half_rate, treble=d, ok=ok, why=why, kb=kb(full), saves=kb(full) - kb(small) if ok else 0.0, full=full, small=small))
+    return sorted(out, key=lambda r: (not r["ok"], r["treble"]))
+
+
+class SpaceDialog(QDialog):
+    """Choose which dark sounds are stored at half rate. Bright ones are listed but cannot be ticked."""
+    def __init__(self, page, rows):
+        from .main import button, cell, label, row, table
+        super().__init__(page); self.page, self.rows = page, rows; self.setWindowTitle("Save space with half rate"); self.resize(760, 560); V = QVBoxLayout(self); V.setSpacing(9); good = [r for r in rows if r["ok"]]
+        V.addWidget(label(f"{len(good)} of {len(rows)} sounds are dark enough to store at half rate. They use half the space and keep their pitch. Everything above about 7 kHz is lost, so bright sounds stay at full rate.", None, True))
+        self.t = table(["Half rate", "Sound", "Above 7 kHz", "Size", "Saves", "Advice"], 1); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.setAccessibleName("Sounds and half rate"); self.t.setRowCount(len(rows))
+        for n, r in enumerate(rows):
+            c = QTableWidgetItem(); c.setFlags((Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable) if r["ok"] or r["on"] else Qt.ItemIsSelectable | Qt.ItemIsEnabled)
+            if r["ok"] or r["on"]: c.setCheckState(Qt.Checked if r["on"] else Qt.Unchecked)
+            self.t.setItem(n, 0, c); col = TEXT if r["ok"] else MUTED
+            for k, v in enumerate((r["name"], f"{r['treble']:.0f} dB" if r["treble"] > -90 else "None", f"{r['kb']:,.0f} KB", f"{r['saves']:,.0f} KB" if r["ok"] else "", r["why"]), 1): self.t.setItem(n, k, cell(v, col))
+        self.t.itemChanged.connect(lambda _: self._sum()); self.t.itemSelectionChanged.connect(self._sel); V.addWidget(self.t, 1); self.sum = label("", None, True); V.addWidget(self.sum)
+        self.b_full = button("Hear full rate", lambda: self.hear("full")); self.b_half = button("Hear half rate", lambda: self.hear("small")); self.b_all = button("Tick all good ones", self.tick); self.b_all.setEnabled(bool(good)); self.b_ok = button("Apply", self.apply, True); V.addLayout(row(self.b_full, self.b_half, self.b_all, QWidget(), self.b_ok, button("Cancel", self.reject)))
+        self.finished.connect(lambda _: (page.m.engine.panic(), page.m.audition())); self._sum(); self.t.selectRow(0) if rows else None; self._sel()
+    def ids(self): return [r["id"] for n, r in enumerate(self.rows) if self.t.item(n, 0).checkState() == Qt.Checked]
+    def _sum(self): s = set(self.ids()); self.sum.setText(f"{len(s)} ticked, saving {sum(r['saves'] for r in self.rows if r['id'] in s):,.0f} KB." if s else "Nothing ticked.")
+    def _sel(self): n = self.t.currentRow(); self.b_full.setEnabled(n >= 0); self.b_half.setEnabled(n >= 0 and bool(self.rows[n]["small"]))
+    def tick(self):
+        for n, r in enumerate(self.rows):
+            if r["ok"]: self.t.item(n, 0).setCheckState(Qt.Checked)
+    def hear(self, k):
+        """Plays the sound's own note for two seconds, with the synth's playback filter."""
+        import numpy as np
+        from ..engine import Sound
+        Q = self.rows[self.t.currentRow()][k]; e = self.page.m.engine; z = []; e.panic()
+        for s, q in Q.items():
+            x = reader.soften(q.x, q.loop); z.append((0, 127, 1, 127, Sound.make(x[:, None].clip(-4, 4), 32000, q.root + (1024 - q.fine) / 1024, "forward" if q.loop else "oneshot", *((q.loop[0], q.loop[1] + 1) if q.loop else (0, 0)), pan={"left": -1, "right": 1}.get(s, 0))))
+        q = next(iter(Q.values())); note = q.root - 12 * q.half; e.set_zones(z); e.on(note, 100, "half"); QTimer.singleShot(2000, lambda: e.off(note, "half"))
+    def apply(self): self.page.set_half(self.ids()); self.accept()

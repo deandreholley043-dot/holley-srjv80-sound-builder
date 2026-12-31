@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.12.0. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.13.0. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -126,6 +126,21 @@ One card wave is mono. A stereo instrument uses two waves, left and right, playe
   the sides. You can turn it on again under **Output**.
 - **Make velocity layers** on a stereo pair makes two strengths and fills all four tones.
 - Existing projects stay as they are until you turn stereo on. One Undo reverses it.
+
+## Save space with half rate
+
+A card always plays at 32 kHz. A dark sound can be stored at half that rate and marked an octave higher, so it plays at the right
+pitch and uses half the space. Everything above about 7 kHz is lost.
+
+1. Open **ROM build & capacity** and choose **Save space…**.
+2. The darkest sounds are listed first. Only sounds that suit half rate can be ticked. Bright ones are shown in grey.
+3. Pick a sound and compare **Hear full rate** with **Hear half rate**.
+4. Tick the ones you want, or choose **Tick all good ones**, then **Apply**. Undo reverses it.
+
+- It suits basses, dark pads, low strings and low piano notes. One bright moment, such as a click at the start, rules a sound out.
+- The app adds back the extra softening the synth would give a half-rate sound. That is calculated, not tested on hardware.
+- If you later make a sound brighter, the card page warns you.
+- WAV and SFZ exports are not affected. In the card report these sounds show **1/2** and a root one octave higher.
 
 ## Pads, strings and other held sounds
 

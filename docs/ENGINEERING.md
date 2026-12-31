@@ -1,4 +1,4 @@
-# Engineering specification, version 0.12.0
+# Engineering specification, version 0.13.0
 
 ## Modules
 
@@ -11,6 +11,7 @@
 | `holley/midi/link.py` | Identify, read, back up, send, live edit, protected write |
 | `holley/midi/sim.py` | Simulated XP-30 for tests and the self-test. It rejects bad packets |
 | `holley/fx/` | Dry effects. `catalog.py` is the only list of effects, controls and limits |
+| `holley/card/half.py` | Half rate storage: filter, exact loops, and the brightness test |
 | `holley/stereo.py` | Decides whether stereo is worth it, checks loops on each side, rebuilds patch tones |
 | `holley/layer.py` | Prints two sounds into one WAV |
 | `holley/ui/patchpage.py`, `holley/ui/layerpage.py` | Interface only |
@@ -73,6 +74,13 @@ layer number plus 1000, so older links stay valid. `_prepare()` renders the soun
 share length, loop, root and tuning, and one gain covers the whole instrument. Verification looks up each side by itself, so swapped
 sides fail. Stereo is advised when the middle left/right correlation is below 0.98, at most two strengths exist, and the sound is
 not a bass, single-cycle wave or drum. Paired tones use structure 1, output Mix, pan 0 and 127, and no random or alternate pan.
+
+## Half rate storage
+
+`Asset.half_rate` halves the 32 kHz render just before encoding and raises the root by 12. The filter keeps up to 7.2 kHz, is silent
+from 8 kHz, and corrects for playback softening, which follows the stored samples and would otherwise start an octave lower. The
+loop is moved past the filter's reach, so it repeats exactly. Odd crossfaded loops are shortened by one sample; other odd loops are
+written out twice. A sound is allowed when its loudest moment above 7.2 kHz is at least 48 dB below its loudest moment.
 
 ## Evening notes
 

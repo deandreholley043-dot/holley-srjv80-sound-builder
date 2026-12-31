@@ -59,6 +59,7 @@ class Asset:
     kind: str = ""                 # user override of the detected sound type
     loop_state: str = "none"       # none | passed | review | manual | locked
     recipe: Recipe = field(default_factory=Recipe)
+    half_rate: bool = False        # on the card only: stored at 16 kHz to use half the space
     layer: dict = field(default_factory=dict)      # how a combined sound was made; empty for imports
 
     @property

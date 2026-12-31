@@ -12,7 +12,7 @@ from ..analysis import note_name, pitch as find_pitch, db
 from ..recipe import Recipe, carry_loop, publish_audio, render
 from ..loopstyles import ONESHOT, STYLES
 from ..stereo import RIGHT, SIDES, WIDE, match
-from . import image, reader
+from . import half, image, reader
 from ..patch.model import BUILT_IN, OFFICIAL, resolve
 from ..patch.params import problems
 from .encode import encode, FULL
@@ -46,7 +46,7 @@ def options(p, date=""): s = p.settings; return Options(bool(s.get("card_brighte
 
 @dataclass
 class _Prep:                       # one card sample before placement
-    name: str; asset: str; x: np.ndarray; loop: tuple | None; root: int; fine: int; expected: float | None; gain_db: float = 0.0; side: str = ""
+    name: str; asset: str; x: np.ndarray; loop: tuple | None; root: int; fine: int; expected: float | None; gain_db: float = 0.0; side: str = ""; half: bool = False
 
 
 def short_name(s): return s.encode("ascii", "replace").decode().replace("?", "_")[:image.NAME].rstrip()
@@ -106,15 +106,31 @@ def _brighten(x, loop):
 
 def _prepare(p, a, opt, issues, stereo=False):
     """-> {side: _Prep}. Both sides come from one render, so length, loop, root and level always agree."""
+    w = rendered(p, a, issues, stereo)
+    if not w: return None
+    if a.half_rate:
+        ok, why = half.verdict(half.treble(w[1]), w[0].root if w[0].pitched else 60)
+        if not ok: issues.append(Issue("warning", a.name, f"Stored at half rate, but it no longer suits that. {why}. Open Save space on this page to change it."))
+    return finish(a, opt, w, a.half_rate, issues)
+
+
+def finish(a, opt, w, small, issues):
+    r, full, loop, wide = w; return {s: _finish(a, r, opt, full[:loop[1], c].copy() if loop else full[:, c].copy(), loop, s, issues, small) for s, c in (SIDES if wide else {"": 0}).items()}
+
+
+def rendered(p, a, issues, stereo):
+    """The sound at 32 kHz as the card needs it -> (recipe, audio, loop, two sides?)"""
     r = card_recipe(a); src = a.recipe; L = a.analysis["levels"]; wide = stereo and a.channels > 1 and src.channels == "keep"
     if wide: r.channels = "keep"
     elif a.channels > 1 and src.channels == "keep":
         if L.get("stereo_correlation", 1) < 0: issues.append(Issue("error", a.name, "Left and right cancel in mono. Tick Stereo on the mapping page, or choose left or right under Edits in the analyzer.")); return None
         issues.append(Issue("note", a.name, "Stereo was averaged to mono."))
     if src.looped and not r.looped: issues.append(Issue("error", a.name, "The loop is too short at 32 kHz. Find a longer loop.")); return None
+    even = a.half_rate and r.looped and (r.loop_style in ("piano", "pad") or r.crossfade_ms > 0)      # half rate needs an even loop length
+    if even and (r.loop_end - r.loop_start) % 2 and r.loop_style in ("piano", "pad") or even and (r.loop_end - r.loop_start) % 2 and (src.rate or a.rate) == RATE: r.loop_end -= 1
     y = render(p.original(a), a.rate, r, crossfade=not (r.looped and (src.rate or a.rate) != RATE))
     if r.looped and (src.rate or a.rate) != RATE and r.loop_style not in ("piano", "pad"):        # piano and pad loops are built to fit; frame positions were rounded: nudge the end to the best join
-        best = max((smartloop.measure(y, RATE, r.loop_start, e, None, False) for e in range(max(r.loop_start + 4, r.loop_end - 4), min(len(y), r.loop_end + 4) + 1)),
+        best = max((smartloop.measure(y, RATE, r.loop_start, e, None, False) for e in range(max(r.loop_start + 4, r.loop_end - 4), min(len(y), r.loop_end + 4) + 1) if not even or (e - r.loop_start) % 2 == 0),
                    key=lambda l: (-l.metrics["jump"] - (1 - (l.metrics["corr"] or 0))))
         r.loop_end = best.end
         if r.crossfade_ms:
@@ -122,10 +138,11 @@ def _prepare(p, a, opt, issues, stereo=False):
             y = crossfade_loop(y, r.loop_start, r.loop_end, int(r.crossfade_ms / 1000 * RATE), r.crossfade_curve)
     if r.loop_style == "sustain_release": issues.append(Issue("warning", a.name, "The part after the loop is left off: the synth keeps looping and fades with its own envelope."))
     elif r.loop_style in ("pingpong", "reverse", "reverse_pingpong", "reverse_oneshot"): issues.append(Issue("note", a.name, f"{STYLES[r.loop_style][0]} was written out as normal forward audio."))
-    full, loop = publish_audio(y, r, cut_after_loop=True); return {s: _finish(a, r, opt, full[:loop[1], c].copy() if loop else full[:, c].copy(), loop, s, issues) for s, c in (SIDES if wide else {"": 0}).items()}
+    full, loop = publish_audio(y, r, cut_after_loop=True); return r, full, loop, wide
 
 
-def _finish(a, r, opt, x, loop, side, issues):
+def _finish(a, r, opt, x, loop, side, issues, small=False):
+    if small: x, loop = half.halve(x, loop, opt.brighten)
     if not loop:
         n = min(64, len(x)); x[-n:] *= np.linspace(1, 0, n); x = np.concatenate([x, np.zeros(16)])     # settle at zero
         inc = None
@@ -134,13 +151,14 @@ def _finish(a, r, opt, x, loop, side, issues):
         while s < 1 or e - s < 64: x = np.concatenate([x, x[s:e]]); s, e = ((s + (e - s), e + (e - s)) if s < 1 else (s, e + (e - s)))
         inc = (s, e - 1)
     if a.loop_state in ("review",) and loop and side != "right": issues.append(Issue("warning", a.name, "This loop did not pass every check. Listen to it before using the card."))
-    if opt.brighten: x = _brighten(x, inc)
+    if opt.brighten and not small: x = _brighten(x, inc)
     if r.pitched: root, fine = r.root, 1024 - round(r.cents / 100 * 1024)
     else: root, fine = 60, 1024
+    root += 12 * small                 # played an octave down from its new root, so the pitch is unchanged
     while fine < 0: root += 1; fine += 1024
     while fine > 2047 and root: root -= 1; fine -= 1024
     root, fine = min(root, 127), min(fine, 2047)
-    f = a.analysis["pitch"]; return _Prep(a.name + (f" {side[0].upper()}" if side else ""), a.id, x, inc, root, fine, (r.root + r.cents / 100) if r.pitched and f["pitched"] else None, side=side)
+    f = a.analysis["pitch"]; return _Prep(a.name + (f" {side[0].upper()}" if side else ""), a.id, x, inc, root, fine, (r.root + r.cents / 100 + 12 * small) if r.pitched and f["pitched"] else None, side=side, half=small)
 
 
 def _signature(q): return hashlib.sha256(q.x.tobytes() + repr((q.loop, q.root, q.fine)).encode()).hexdigest()
@@ -197,9 +215,9 @@ def plan(p, opt=None, progress=lambda i, n: True, instruments=None):
             for j, z in enumerate(zs):
                 q = preps.get((z.asset, st(i))); q = q and (q.get(side) or q[""])      # a mono sound serves both sides
                 if not q: continue
-                if i.rhythm: q = replace(q, root=60, fine=1024, expected=None)      # a Rhythm Set at C4 plays it at its own pitch
-                elif i.drum and not p.assets[z.asset].recipe.pitched: q = replace(q, root=z.lo)
-                elif not p.assets[z.asset].recipe.pitched: q = replace(q, root=z.lo)
+                if i.rhythm: q = replace(q, root=60 + 12 * q.half, fine=1024, expected=None)      # a Rhythm Set at C4 plays it at its own pitch
+                elif i.drum and not p.assets[z.asset].recipe.pitched: q = replace(q, root=z.lo + 12 * q.half)
+                elif not p.assets[z.asset].recipe.pitched: q = replace(q, root=z.lo + 12 * q.half)
                 sg = _signature(q)
                 if sg not in seen: seen[sg] = len(order); order.append(q); owners.append(set())
                 owners[seen[sg]].add((z.asset, side))
@@ -210,6 +228,8 @@ def plan(p, opt=None, progress=lambda i, n: True, instruments=None):
     names = [w.name for w in waves]
     for n in sorted({n for n in names if names.count(n) > 1}): issues.append(Issue("warning", n, "Two waves share this name on the card. Give one a different card name."))
     if len(waves) > image.MAX_WAVES: issues.append(Issue("error", "Card", f"{len(waves)} waves, but a card holds {image.MAX_WAVES}."))
+    small = list(dict.fromkeys(q.asset for q in order if q.half))
+    if small: issues.append(Issue("note", "Card", f"{len(small)} sound{'s' * (len(small) != 1)} stored at half rate to save space. The report shows their root an octave higher, which is correct."))
     # identical audio is stored once even when root or tuning differ
     audio, au = {}, []
     for q in order: h = hashlib.sha256(q.x.tobytes() + repr(q.loop).encode()).hexdigest(); audio.setdefault(h, len(audio)); au.append(audio[h])
@@ -273,7 +293,7 @@ def verify(p, d, card, issues, step=lambda i: True, instruments=None):
     if [list(map(list, (c, *t))) for c, t in card.patches] != [list(map(list, (c, *t))) for c, t in d["patches"]]: bad("Card", "the stored patches did not read back exactly")
     for i, (q, s) in enumerate(zip(d["preps"], card.samples)):
         if not step(i): raise InterruptedError("Cancelled")
-        v = card.decode(s); t = q.x * FULL; row = dict(name=q.name, effects=rack.describe(p.assets[q.asset].recipe.fx), frames=s.frames, bytes=-(-s.frames // 32) * 32, gain_db=round(q.gain_db, 2), root=note_name(s.root), tune_cents=round((s.fine - 1024) / 10.24, 1), mode=reader.MODES[s.mode], start=f"{s.start:06X}", loop_start=f"{s.loop:06X}", end=f"{s.end:06X}", block=(s.start >> 20) + 1)
+        v = card.decode(s); t = q.x * FULL; row = dict(name=q.name, half_rate=q.half, effects=rack.describe(p.assets[q.asset].recipe.fx), frames=s.frames, bytes=-(-s.frames // 32) * 32, gain_db=round(q.gain_db, 2), root=note_name(s.root), tune_cents=round((s.fine - 1024) / 10.24, 1), mode=reader.MODES[s.mode], start=f"{s.start:06X}", loop_start=f"{s.loop:06X}", end=f"{s.end:06X}", block=(s.start >> 20) + 1)
         if s.start >> 20 != s.end >> 20 or s.start & 0xFFFFF < image.HEAD or s.start % 32: bad(q.name, "the sound is not placed inside one block")
         if len(v) != len(t): bad(q.name, "wrong length"); continue
         err = v - t; m = slice(0, max(1, len(t) - 320)) if q.loop else slice(None); n = float((err[m] ** 2).mean()); sp = float((t[m] ** 2).mean())
@@ -299,7 +319,7 @@ def verify(p, d, card, issues, step=lambda i: True, instruments=None):
             want = q.expected
             if f["f0"]:
                 a4 = p.settings["a4"]; got = 69 + 12 * math.log2(f["f0"] / a4); off = (got - s.pitch) * 100; row["tuning_error_cents"] = round(off, 1)
-                src = p.assets[q.asset].analysis["pitch"]; meant = (69 + 12 * math.log2(src.get("yin", src["f0"]) / a4) - want + rack.moved(p.assets[q.asset].recipe.fx)) * 100      # the user may have detuned on purpose
+                src = p.assets[q.asset].analysis["pitch"]; meant = (69 + 12 * math.log2(src.get("yin", src["f0"]) / a4) + 12 * q.half - want + rack.moved(p.assets[q.asset].recipe.fx)) * 100      # the user may have detuned on purpose
                 if any(s_["fx"] in ("octave", "harmonizer") for s_ in rack.sounding(p.assets[q.asset].recipe.fx).get("slots", [])): meant = off      # added notes hide the main one from the pitch check
                 if q.side:                  # each side has its own overtones: compare it with itself before encoding
                     own = find_pitch(q.x, RATE)["f0"]; meant = (69 + 12 * math.log2(own / a4) - want) * 100 if own else off
@@ -352,7 +372,7 @@ def report_text(r):
         v += f"   pan the tone hard {w['side']}" if w.get("side") else ""
         L.append(f"  {w['number']:03d}  {w['name']:<12} from {w['instrument']}{v}"); L += [f"         {z['low']:>4} to {z['high']:<4} {z['sample']}" for z in w["zones"]]
     L += ["", "SOUNDS", f"  {'Name':<28}{'KB':>6} {'Mode':<13}{'Root':<5}{'Tune':>6}{'Noise':>8}{'Drift':>7}{'Pitch error':>13}"]
-    for s in r["samples"]: L.append(f"  {(s['name'] if len(s['name']) < 28 else s['name'][:24] + '.' + s['name'][-2:]):<28}{s['bytes'] / 1024:>6.0f} {s['mode']:<13}{s['root']:<5}{s['tune_cents']:>+6.1f}{('-%.0f dB' % s['snr_db']) if s['snr_db'] is not None else '':>8}{s.get('loop_drift', ''):>7}{('%+.1f cents' % s['tuning_error_cents']) if 'tuning_error_cents' in s else '':>13}")
+    for s in r["samples"]: L.append(f"  {(s['name'] if len(s['name']) < 28 else s['name'][:24] + '.' + s['name'][-2:]):<28}{s['bytes'] / 1024:>6.0f} {s['mode'] + (' 1/2' if s.get('half_rate') else ''):<13}{s['root']:<5}{s['tune_cents']:>+6.1f}{('-%.0f dB' % s['snr_db']) if s['snr_db'] is not None else '':>8}{s.get('loop_drift', ''):>7}{('%+.1f cents' % s['tuning_error_cents']) if 'tuning_error_cents' in s else '':>13}")
     L += ["", "ADDRESSES (hexadecimal, unscrambled)", f"  {'Name':<28}{'Block':>5} {'Start':>7}{'Loop':>8}{'End':>8}{'Frames':>9}{'Max error':>11}"]
     for s in r["samples"]: L.append(f"  {(s['name'] if len(s['name']) < 28 else s['name'][:24] + '.' + s['name'][-2:]):<28}{s['block']:>5} {s['start']:>7}{s['loop_start']:>8}{s['end']:>8}{s['frames']:>9,}{s['max_error']:>10.2f}%")
     L += ["", "MESSAGES"] + ([f"  {m['level'].upper():<8}{m['where']}: {m['text']}" for m in r["messages"]] or ["  None"]); L += ["", ("The card holds waves only. Load the SYX patches, or edit a user patch and choose the expansion slot's wave group and a wave number above." if not r["card_patches"] else f"The card also holds {r['card_patches']} patches. This is experimental; the SYX bank is the main copy."), "Chorus, reverb and delay are not in these samples; use the synth's own.", ""]

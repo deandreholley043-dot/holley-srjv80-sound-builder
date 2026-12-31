@@ -113,6 +113,10 @@ def _unpack(rec):
     return common, tones
 
 
+def soften(v, loop):
+    nxt = v[loop[0]] if loop else v[-1]; e = np.concatenate([[0.0], v, [nxt]]); return (3 * e[:-2] + 10 * e[1:-1] + 3 * e[2:]) / 16
+
+
 def playback(card: Card, s: CardSample, synth_tone=True):
     """Audio for auditioning -> (float samples, loop or None). Loop end is exclusive.
 
@@ -120,6 +124,5 @@ def playback(card: Card, s: CardSample, synth_tone=True):
     independent sources agree on it to about 1 dB up to 12 kHz; it is still an approximation.
     """
     v = card.decode(s) / 65536.0; looped = s.mode == 0; ls = s.loop - s.start
-    if synth_tone:
-        nxt = v[ls] if looped else v[-1]; e = np.concatenate([[0.0], v, [nxt]]); v = (3 * e[:-2] + 10 * e[1:-1] + 3 * e[2:]) / 16
+    if synth_tone: v = soften(v, (ls,) if looped else None)
     return v, ((ls, len(v)) if looped else None)

@@ -1,6 +1,6 @@
 # Status against the handoff specification
 
-Version 0.12.0: stages 1 and 3, the four-tone patch editor, and the dry effects from stage 2. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
+Version 0.13.0: stages 1 and 3, the four-tone patch editor, and the dry effects from stage 2. Stage order is now 1, 3, hardware testing, 2. "Tested" means an automated test covers it.
 
 ## Functional requirements
 
@@ -65,6 +65,7 @@ macOS is planned as one DMG per CPU type, ad-hoc signed and not notarized. The W
   the build machine; slower PCs may need a larger buffer.
 - Sounds played far above their root can alias in the preview. Exports are not affected.
 - Stereo pairs are checked in software only. How closely a real synth starts two tones together is not measured.
+- Half rate storage relies on the published playback softening curve. It has not been heard on a synth.
 - Sound-type detection is rule-based. Steady tones may be labelled "Lead / brass" instead of "Organ".
 - Piano loops hold their level; the patch envelope makes them fade. Its times are untested starting points.
 - MIDI was tested with simulated messages only, not a physical keyboard or synthesizer.

@@ -1,6 +1,6 @@
-# Test report, version 0.12.0 (2026-12-30)
+# Test report, version 0.13.0 (2026-12-30)
 
-428 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
+443 automated tests pass on Linux with Python 3.12. **No physical synthesizer, MIDI interface or expansion card was used.**
 
 | Requirement | Result | How |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | MIDI send and receive | Pass, simulated | A simulated XP-30 rejects long, fast or badly formed packets |
 | Wave selection | Pass | Card, internal, built-in board and other board waves |
 | Patch import and export | Pass | Single patches and banks return byte for byte |
-| Parameters against documentation | Pass | One-off comparison, not part of the 428 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
+| Parameters against documentation | Pass | One-off comparison, not part of the 443 tests: 634 patch fields match across three independent transcriptions of Roland's tables |
 | Existing patch data preserved | Pass | Opening every page with every setting visible changes nothing. Out-of-range patches are refused |
 | Checksums | Pass | Includes examples printed in Roland's manuals |
 | USER memory protected | Pass, simulated | No USER byte changes without confirmation, during live edit, or with Exclusive Protect on |
@@ -18,6 +18,7 @@
 | Rhythm Sets | Pass, simulated | Roland's two printed examples reproduced; kit of over 30 drums built, exported and read back; writes need confirmation and a checked backup |
 | Dry effects | Pass | 118 tests: exact bypass, repeatability, extreme settings, slope, cutoff, resonance, distortion, quantizer, aliasing, dynamics, pitch, card build and the page |
 | Stereo instruments | Pass | 25 tests: each side reaches its own wave, equal length and loop, balance kept, swapped sides caught, patches rebuilt and restored |
+| Half rate storage | Pass | 15 tests: same pitch and level, treble within 0.1 dB after playback softening, nothing folds back, exact loops, stereo, drums, export |
 | Existing features | Pass | All earlier tests still run |
 | Linux AppImage | Built, self-test passed | Ubuntu 24.04 |
 | Windows EXE | NOT BUILT | Needs the GitHub repository |
@@ -80,6 +81,11 @@ mistaken for a pad. The seven loops are 0.8 to 2.7 seconds long, limited by how 
 22 recordings from hardware keyboards were imported. The app recommended stereo for 10: pads, bells and one piano-guitar mix. It
 kept 12 in mono: one mono file and 11 whose sides matched 98% or more, including every plain piano. All 22 built into one verified
 card. Space rose from 2,091 KB to 3,011 KB. All four looped pads kept a loop that passed on both sides, with equal loop points.
+
+## Half rate on the same recordings
+
+7 of the 22 sounds were dark enough. Storing them at half rate took the stereo card from 3,011 KB to 2,563 KB. All four looped
+sounds kept a loop with no step at the join, and tuning did not change.
 
 ## Dry effects, measured
 
