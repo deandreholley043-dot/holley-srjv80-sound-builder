@@ -1,6 +1,6 @@
 # User guide
 
-Holley SR-JV80 Sound Builder 0.11.0. **Nothing here has been tested on a real synthesizer yet.**
+Holley SR-JV80 Sound Builder 0.12.0. **Nothing here has been tested on a real synthesizer yet.**
 
 ## Make a card and its patches
 
@@ -101,6 +101,32 @@ confirmation and backup.
 Rhythm Sets are available for the XP-30 and JV-1080. For the other models the layout is not confirmed, so the app will not
 send one. Kits made before version 0.6.0 keep working as patches.
 
+## Stereo instruments
+
+One card wave is mono. A stereo instrument uses two waves, left and right, played by two tones panned apart.
+
+- **Multisample mapping** has a **Stereo** box. It says **recommended** when the recordings really differ between the sides.
+  Hover over it to see the measured reason.
+- **ROM build & capacity** has **Stereo where it helps**. It checks every instrument and changes only those that gain.
+- **New piano** and **New from selected** turn stereo on by themselves when it helps and you have not set the sounds to mono.
+
+| | Mono | Stereo |
+| --- | --- | --- |
+| Card space | 1 | 2 times |
+| Tones for each strength | 1 | 2 |
+| Strengths in one patch | up to 4 | up to 2 |
+| Notes at once on an XP-30 with one strength | 64 | 32 |
+| Notes at once if every tone of a full patch counts | 16 | 16 |
+
+- Many stereo files hold the same sound on both sides. The app calls these mono, because stereo would only use twice the space.
+- Bass, single-cycle waves and drum kits stay mono. A Rhythm Set plays one wave per key.
+- With three or more strengths, stereo keeps the softest and the hardest. The others stay in the project, not on the card.
+- Both sides share one length, loop, root and level change, so they stay in step. The loop is checked on each side.
+- Patches that use the instrument are rebuilt with panned pairs. Their insert effect is bypassed, because some effects can merge
+  the sides. You can turn it on again under **Output**.
+- **Make velocity layers** on a stereo pair makes two strengths and fills all four tones.
+- Existing projects stay as they are until you turn stereo on. One Undo reverses it.
+
 ## Pads, strings and other held sounds
 
 If a sound holds its level and is then released, the app calls it **Strings / pad** and gives it a **Pad loop**. The attack stays
@@ -109,7 +135,7 @@ The recorded release is not used; the synth's own release takes over.
 
 - Hold the key for 6 to 10 seconds when you sample. A longer hold gives a longer loop, and a loop under a second can flutter.
 - Record one steady note without a sweep, or let the sweep finish first. A sound that never settles is left whole.
-- Card samples are mono, so a very wide pad loses width. The synth's chorus brings some back.
+- For a wide pad, turn on **Stereo**. See Stereo instruments.
 
 ## Dry effects
 
@@ -176,7 +202,7 @@ and the sample takes less room on the card.
 - If the page says the sound is too loud, lower an **Output**.
 - After a pitch shift, **Move the root too** keeps the keyboard in tune.
 - Choose **Drums and hits** in the pitch effects for percussion.
-- Stereo effects are for WAV export. Card sounds are mono.
+- Stereo effects reach the card only in a stereo instrument. In a mono one, both sides are averaged.
 
 ## Bells, pianos and other sounds that end by themselves
 

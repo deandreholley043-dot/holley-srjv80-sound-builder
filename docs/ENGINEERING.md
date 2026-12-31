@@ -1,4 +1,4 @@
-# Engineering specification, version 0.11.0
+# Engineering specification, version 0.12.0
 
 ## Modules
 
@@ -11,6 +11,7 @@
 | `holley/midi/link.py` | Identify, read, back up, send, live edit, protected write |
 | `holley/midi/sim.py` | Simulated XP-30 for tests and the self-test. It rejects bad packets |
 | `holley/fx/` | Dry effects. `catalog.py` is the only list of effects, controls and limits |
+| `holley/stereo.py` | Decides whether stereo is worth it, checks loops on each side, rebuilds patch tones |
 | `holley/layer.py` | Prints two sounds into one WAV |
 | `holley/ui/patchpage.py`, `holley/ui/layerpage.py` | Interface only |
 
@@ -64,6 +65,14 @@ Fourier transform. Each is turned in phase and levelled gradually along the loop
 agrees with the audio just before the loop start. A crossfade of up to 350 ms then joins them. Loops are chosen for similar tone at both
 ends and for length, and are rebuilt at 32 kHz for the card. Checks: seam, dips of single tones during the blend, and the change of tone at
 the return against the pad's own movement.
+
+## Stereo instruments
+
+`Instrument.stereo` makes `card_waves()` return a left and a right wave for each strength. A right wave's key in patches is the
+layer number plus 1000, so older links stay valid. `_prepare()` renders the sound once in stereo and splits it last, so both sides
+share length, loop, root and tuning, and one gain covers the whole instrument. Verification looks up each side by itself, so swapped
+sides fail. Stereo is advised when the middle left/right correlation is below 0.98, at most two strengths exist, and the sound is
+not a bass, single-cycle wave or drum. Paired tones use structure 1, output Mix, pan 0 and 127, and no random or alternate pan.
 
 ## Evening notes
 

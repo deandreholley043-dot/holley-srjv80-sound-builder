@@ -31,6 +31,10 @@ def checks(progress=lambda i, n: True):
         from .card import build, Options
         p = S["p"]; I = Instrument("c", "Self test", p.auto_map([a.id for a in p.assets.values() if a.recipe.pitched])); r, _ = build(p, T / "t.bin", Options(date="2026-01-01"), instruments=[I])
         assert r["verified"] and (T / "t.bin").stat().st_size == 8 << 20; return f"{r['used_percent']}% used, checks passed, SHA-256 {r['bin_sha256'][:12]}"
+    def stereo():
+        from .card import build, Options
+        t = np.arange(64000) / 32000; x = np.stack([np.sin(2 * np.pi * 200 * t), np.sin(2 * np.pi * 200 * t + 1)], 1) * .4; q = Project.create(T / "st.holley"); write_wav(T / "st.wav", x, 32000, 24); a = q.import_wav(T / "st.wav"); q.instruments["s"] = Instrument("s", "Wide", q.auto_map([a.id]), stereo=True)
+        r, c = build(q, None, Options(date="2026-01-01")); l, m = (c.decode(s) for s in c.samples); assert [w.name for w in c.waves] == ["Wide L", "Wide R"] and len(l) == len(m) and np.abs(l - m).max() > 1000; return "left and right read back as two waves of equal length"
     def package():
         from .package import export_package; from .patch.model import from_instrument
         p = S["p"]; p.instruments["c"] = I = Instrument("c", "Self test", p.auto_map([a.id for a in p.assets.values() if a.recipe.pitched])); q, _ = from_instrument(p, I, 100); p.patches[q.id] = q
@@ -46,7 +50,7 @@ def checks(progress=lambda i, n: True):
         f, y = fx.response([fx.new_slot("cem3372", cutoff=1000, res=0)], None, 32000, 32768); d = float(np.interp(1000, f, y)); assert abs(d + 3.01) < .1; return f"{len(fx.ALL)} effects repeat exactly; filter {d:.2f} dB at its cutoff"
     def drivers():
         import sounddevice as sd, rtmidi; return f"{sd.get_portaudio_version()[1].split(',')[0]}, {len(Engine.devices())} outputs, {len(MidiIn.ports())} MIDI inputs"
-    T_ = [("Import and pitch detection", imp), ("Smart Loop", loop), ("WAV and SFZ export", export), ("Playback engine", play), ("Project storage", store), ("Dry effects", effects), ("Card image build and decode", card), ("XP-30 patches and export package", package), ("Synthesizer messages", synth), ("Audio and MIDI libraries", drivers)]
+    T_ = [("Import and pitch detection", imp), ("Smart Loop", loop), ("WAV and SFZ export", export), ("Playback engine", play), ("Project storage", store), ("Dry effects", effects), ("Card image build and decode", card), ("Stereo instruments", stereo), ("XP-30 patches and export package", package), ("Synthesizer messages", synth), ("Audio and MIDI libraries", drivers)]
     for i, (n, f) in enumerate(T_):
         if not progress(i, len(T_)): break
         try: out.append((n, True, f()))

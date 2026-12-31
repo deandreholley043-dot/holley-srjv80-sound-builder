@@ -77,9 +77,10 @@ def fix_roots(assets):
     return out
 
 
-def setup(p, ids, name, layers=3, progress=lambda i, n: True):
+def setup(p, ids, name, layers=3, progress=lambda i, n: True, stereo=None):
     """Prepare sounds as a piano. Returns everything to apply, so the caller can make it one undo step."""
     import copy
+    from dataclasses import replace
     from .project import Instrument
     from .recipe import carry_loop, out_rate
     from .patch.model import from_instrument, make_layers
@@ -89,23 +90,26 @@ def setup(p, ids, name, layers=3, progress=lambda i, n: True):
     if total > MAX_NOTES:          # one card wave holds 16 samples
         keep = {roots[round(i * (total - 1) / (MAX_NOTES - 1))] for i in range(MAX_NOTES)}; A = [a for a in A if a.recipe.root in keep]
     once = []; todo = []
+    class Q: assets = {**p.assets, **{a.id: a for a in A}}; settings = p.settings
+    from .project import Project
+    from .stereo import advice, holds
+    for a in A: a.kind = "piano"; a.recipe.pitched = True
+    ins = Instrument(uuid.uuid4().hex[:12], name, Project.auto_map(Q, [a.id for a in A])); good, why = advice(Q, ins); ins.stereo = good if stereo is None else bool(stereo)
     for a in A:
         a.kind = "piano"; r = a.recipe; r.pitched = True
         if a.loop_state == "locked": continue
         old = copy.copy(r)
-        if a.channels > 1 and r.channels == "keep": r.channels = "average" if a.analysis["levels"].get("stereo_correlation", 1) >= 0 else "left"
+        if a.channels > 1 and r.channels == "keep" and not ins.stereo: r.channels = "average" if a.analysis["levels"].get("stereo_correlation", 1) >= 0 else "left"
         r.rate = 32000; carry_loop(old, r, a.frames, a.rate); r.loop_style, r.loop_start, r.loop_end, r.crossfade_ms = "oneshot", 0, 0, 0.0; a.loop_state = "none"; todo.append(a)
-    class Q: assets = {**p.assets, **{a.id: a for a in A}}; settings = p.settings
     from . import even
-    from .project import Project
-    zones = Project.auto_map(Q, [a.id for a in A]); ev = even.plan(p, Q.assets, zones, 1.0, lambda i, n: progress(i, 4 * n))      # before looping, so loops are found on the finished sound
+    zones = ins.zones = Project.auto_map(Q, [a.id for a in A]); ev = even.plan(p, Q.assets, zones, 1.0, lambda i, n: progress(i, 4 * n))      # before looping, so loops are found on the finished sound
     for a in A: a.recipe = ev["recipes"].get(a.id, a.recipe)
     for n, a in enumerate(todo):
         r = a.recipe
         if not progress(len(todo) + n * 3, len(todo) * 4): raise InterruptedError
-        L = p.find_loops(a, r, "piano"); best = next((l for l in L if l.passed and l.style == "piano"), None)
+        L = p.find_loops(a, r, "piano"); best = next((l for l in L if l.passed and l.style == "piano" and (not ins.stereo or holds(p, a, replace(r, loop_style="piano", loop_start=l.start, loop_end=l.end, crossfade_ms=round(l.crossfade / out_rate(r, a.rate) * 1000, 3)), True))), None)
         if best: r.loop_style, r.loop_start, r.loop_end, r.crossfade_ms, a.loop_state = "piano", best.start, best.end, round(best.crossfade / out_rate(r, a.rate) * 1000, 3), "passed"
         else: a.loop_state = "none"; once.append(a.name)
-    ins = Instrument(uuid.uuid4().hex[:12], name, zones); q, n = from_instrument(Q, ins, p.settings["card_number"])
+    q, n = from_instrument(Q, ins, p.settings["card_number"])
     if n == 1 and layers > 1: make_layers(q, 0, layers)
-    return dict(assets=A, instrument=ins, patch=q, real_layers=n, fixed=fixed, skipped=skip, oneshot=once, even=ev, notes=min(total, MAX_NOTES), found=total)
+    return dict(assets=A, instrument=ins, patch=q, real_layers=n, fixed=fixed, skipped=skip, oneshot=once, stereo=ins.stereo, stereo_why=why, even=ev, notes=min(total, MAX_NOTES), found=total)

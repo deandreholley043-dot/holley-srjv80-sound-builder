@@ -1,6 +1,6 @@
 # Holley SR-JV80 Sound Builder
 
-Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.11.0 adds JD-990 style effects.
+Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. Version 0.12.0 adds stereo instruments.
 
 ## What works now
 
@@ -17,6 +17,7 @@ Offline desktop app for preparing samples for Roland SR-JV80 expansion boards. V
 - Combine two sounds into one new WAV for the card.
 - Dry effects: equalizer, 27 effects, JD-990 style Distortion, Phaser, Spectrum and Enhancer, 8-bit and 12-bit color and five Curtis-derived filters, in any order, with presets.
 - New drum kit: recognises drums by name, puts them on General MIDI keys, and exports a Rhythm Set for channel 10.
+- Stereo instruments: left and right as two card waves and two panned tones, recommended only where the sides really differ.
 - Even out: corrects notes whose volume or tone sticks out, and warns about wide key gaps.
 - New piano: finds the pitch, loops each note, maps the keys and makes velocity layers in one step.
 - SYX import and export, as single patches or a USER bank.

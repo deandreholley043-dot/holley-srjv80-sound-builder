@@ -230,3 +230,19 @@ def test_even_out_window(ui, tmp_path):
     ui.p.instruments["e"] = I = Instrument("e", "E", [Zone(k, m - 3, m + 3) for k, m in zip(ids, range(40, 90, 7))]); ui.ins = I; ui.changed(); ui.goto(ui.map); ui.wait(); before = [ui.p.assets[k].recipe for k in ids]
     ui.map.b_even.click(); ui.wait(lambda: not ui.busy, 60); ui.wait(); d = ui.map.dlg; assert d.t.rowCount() == 8 and d.b_ok.isEnabled() and not d.b_off.isEnabled() and "Wide key gaps" in d.warn.text(); d.b_ok.click(); ui.wait(); assert ui.p.assets[ids[3]].recipe.even_db < -4
     ui.map.even(.5); ui.wait(lambda: not ui.busy, 60); ui.wait(); d = ui.map.dlg; assert d.b_off.isEnabled(); d.b_off.click(); ui.wait(); assert all(not ui.p.assets[k].recipe.even_db and not ui.p.assets[k].recipe.even_tone for k in ids); ui.undo(); ui.undo(); ui.wait(); assert [ui.p.assets[k].recipe for k in ids] == before
+
+
+def test_stereo_on_mapping_card_and_patch_pages(ui, tmp_path):
+    import sys; sys.path.insert(0, os.path.dirname(__file__)); from test_stereo import tone
+    from holley.wavio import write_wav
+    ids = []
+    for n, f in (("Wide C3", 130.81), ("Wide C4", 261.63)): write_wav(tmp_path / f"{n}.wav", tone(f, 3), 32000, 24); ids.append(ui.p.import_wav(tmp_path / f"{n}.wav").id)
+    for k in ids: a = ui.p.assets[k]; a.kind = "strings"; a.recipe.channels = "average"
+    from holley.project import Instrument
+    ui.p.instruments["w"] = I = Instrument("w", "Wide", ui.p.auto_map(ids)); ui.ins = I; ui.changed(); ui.wait(); ui.pat.generate(); ui.wait(); q = next(iter(ui.p.patches.values())); assert sum(q.t(k, "on") for k in range(4)) == 1
+    ui.nav.setCurrentRow(ui.stack.indexOf(ui.map)); ui.wait(); assert ui.map.c_st.isVisible() and "recommended" in ui.map.c_st.text(); ui.map.c_st.click(); ui.wait(lambda: ui.p.instruments["w"].stereo and not ui.busy); q = next(iter(ui.p.patches.values()))
+    assert [q.t(k, "tone_pan") for k in (0, 1)] == [0, 127] and sum(q.t(k, "on") for k in range(4)) == 2 and all(ui.p.assets[k].recipe.channels == "keep" for k in ids) and ui.map.c_st.isChecked()
+    ui.goto(ui.pat); ui.pat.cur = q; ui.pat.audio_changed(); ui.wait(); ui.engine.render(64); assert len(ui.engine.zones) == 4; e = ui.engine; e.on(60, 100, "t"); y = np.concatenate([e.render(512) for _ in range(20)]); e.panic(); assert e.active in (0, 2) and abs(np.corrcoef(y[2000:].T)[0, 1]) < .99      # both sides sound, apart
+    ui.undo(); ui.wait(); q = next(iter(ui.p.patches.values())); assert not ui.p.instruments["w"].stereo and q.t(0, "tone_pan") == 64 and ui.p.assets[ids[0]].recipe.channels == "average"
+    ui.goto(ui.rom); ui.wait(); ui.rom.b_st.click(); ui.wait(lambda: ui.p.instruments["w"].stereo and not ui.busy); assert ui.rom.t.item(0, 4).text() == "Stereo"; ui.rom.preview(); ui.wait(lambda: ui.rom.card is not None and not ui.busy); assert ui.rom.w.rowCount() == 2
+    ui.goto(ui.map); ui.wait(); ui.map.c_st.click(); ui.wait(lambda: not ui.p.instruments["w"].stereo and not ui.busy); assert not ui.map.c_st.isChecked()

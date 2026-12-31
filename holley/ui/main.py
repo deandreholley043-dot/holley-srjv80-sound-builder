@@ -16,6 +16,7 @@ from ..loopstyles import STYLES, ONESHOT
 from ..project import Project, ProjectError, Instrument, Zone, safe_name
 from ..recipe import Recipe, RATES, carry_loop, out_rate, publish_audio, rendered_frames
 from ..wavio import write_wav, quantize
+from ..stereo import SIDES, advice, prepare, switch
 from . import theme
 from .theme import MINT, ERR, WARN, MUTED, TEXT
 from .cardpage import CardPage
@@ -263,7 +264,7 @@ class Main(QMainWindow):
         if own: self.piano.root = None
         self.piano.zones = {k for z in pz for k in range(z[0], z[1] + 1)} if pz else None if own else {k for z in ins.zones for k in range(z.lo, z.hi + 1)} if tgt == "instrument" and ins else None; self.piano.update()
 
-        def make(a, r, tgt, drum=False):
+        def make(a, r, tgt, drum=False, side="", pan=0.0):
             rate = a.rate; style, s, e = "oneshot", 0, 0
             if tgt == "original": y = p.original(a)
             else:
@@ -275,7 +276,8 @@ class Main(QMainWindow):
                 if style not in ONESHOT and e - s < 4: style = "oneshot"
             g = 1.0
             if match: g = min(8, .1 / max(1e-4, float(np.sqrt(np.mean(np.square(y))))))
-            return Sound.make(y, rate, r.root + r.cents / 100, style, s, e, track=r.pitched, gain=g, hold=drum or a.sound_kind == "bell" and style in ONESHOT, decay=p.tail_decay(a, r) if tgt in ("processed", "final") and r.tail else 0.0)
+            if side and y.shape[1] > 1: y = y[:, [SIDES[side]]]
+            return Sound.make(y, rate, r.root + r.cents / 100, style, s, e, track=r.pitched, gain=g, hold=drum or a.sound_kind == "bell" and style in ONESHOT, decay=p.tail_decay(a, r) if tgt in ("processed", "final") and r.tail else 0.0, pan=pan)
 
         def z_make(i): return make(p.assets[i], rec[i], "processed", True)
         kit = self.kit(); kit = copy.deepcopy(kit) if kit else None; sig = repr((kit.zones, [rec[z.asset] for z in kit.zones], match)) if kit else ""
@@ -283,7 +285,7 @@ class Main(QMainWindow):
             self._kit_sig = sig; self.run(lambda _: kit_zones(kit, z_make) if kit else [], lambda z, s=sig: self.engine.set_kit(z) if s == self._kit_sig else None, fail=lambda e: self.say(f"The drum kit cannot be played: {e}", ERR))
         lay = self.lay.audio if self.stack.currentWidget() is self.lay else None
         def work(_):
-            if page is self.pat: c = {(i, d): make(p.assets[i], rec[i], "processed", d) for i, d in {z[4:] for z in pz}}; return [(*z[:4], c[z[4:]]) for z in pz]
+            if page is self.pat: c = {k: make(p.assets[k[0]], rec[k[0]], "processed", *k[1:]) for k in {z[4:] for z in pz}}; return [(*z[:4], c[z[4:]]) for z in pz]
             if page is self.lay: return [(0, 127, 1, 127, Sound.make(lay[0], lay[1], lay[2]))] if lay else []
             if tgt == "card": return self.rom.zones()
             if tgt == "instrument":
@@ -721,7 +723,7 @@ class MapPage(QWidget):
         self.c = QComboBox(); self.c.setMinimumWidth(200); self.c.activated.connect(self._pick); self.name = QLineEdit(); self.name.setPlaceholderText("Instrument name"); self.name.setAccessibleName("Instrument name"); self.name.editingFinished.connect(self._rename)
         self.b_new = button("New from selected", lambda: self.new(False), True, "Uses the sounds selected in the library, split by root note"); self.b_drum = button("New drum kit", self.drums, tip="Recognises each drum by its name and puts it on its General MIDI key, for channel 10"); self.b_pno = button("New piano", self.piano, tip="Finds pitch and loops, maps the keys, and makes a patch with velocity layers"); self.b_del = button("Delete", self.delete); self.b_exp = button("Export SFZ…", self.export)
         h = row(self.c, self.name, self.b_new, self.b_pno, self.b_drum, self.b_del, self.b_exp, stretch=False); h.setStretch(1, 1); V.addLayout(h); self.v = MapView(); self.v.picked.connect(lambda i: self.t.selectRow(i)); V.addWidget(self.v, 2)
-        self.msg = label("", None, True); self.b_even = button("Even out…", self.even, tip="Measures every note's volume and tone, warns about wide gaps, and corrects the notes that stick out"); h = row(self.msg, self.b_even, stretch=False); h.setStretch(0, 1); V.addLayout(h); self.t = table(["Sound", "Low key", "High key", "Low velocity", "High velocity", "Root", "Loop"], 0); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.itemSelectionChanged.connect(self._sel); self.t.setMinimumHeight(112); V.addWidget(self.t, 3)
+        self.msg = label("", None, True); self.b_even = button("Even out…", self.even, tip="Measures every note's volume and tone, warns about wide gaps, and corrects the notes that stick out"); self.c_st = QCheckBox("Stereo"); self.c_st.setToolTip("Keeps left and right as two card waves"); self.c_st.clicked.connect(self.stereo); h = row(self.msg, self.c_st, self.b_even, stretch=False); h.setStretch(0, 1); V.addLayout(h); self.t = table(["Sound", "Low key", "High key", "Low velocity", "High velocity", "Root", "Loop"], 0); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.itemSelectionChanged.connect(self._sel); self.t.setMinimumHeight(112); V.addWidget(self.t, 3)
         self.lo, self.hi = NoteSpin(), NoteSpin(); self.lv, self.hv = QSpinBox(minimum=1, maximum=127), QSpinBox(minimum=1, maximum=127); self.b_z = button("Remove zone", self.rem); w = []
         for q, k, t in ((self.lo, "lo", "Low key"), (self.hi, "hi", "High key"), (self.lv, "lovel", "Low velocity"), (self.hv, "hivel", "High velocity")): q.setKeyboardTracking(False); q.setMinimumWidth(66); q.setAccessibleName(t); q.valueChanged.connect(lambda v, k=k: self._set(k, v)); x = label(t, "muted"); w += [x, q]; q.lab = x
         self.b_add = button("Add selected sounds", self.add); self.c_br = QCheckBox("Harder hits brighter"); self.c_br.setToolTip("Uses the synth's own filter in the Rhythm Set. You hear it on the synth, not in the app."); self.c_br.clicked.connect(self._bright); self.ed = card(row(*w, self.b_z, self.b_add, self.c_br)); V.addWidget(self.ed)
@@ -732,13 +734,15 @@ class MapPage(QWidget):
 
     def enable(self, b):
         n = bool(self.m.lib.ids()); i = self.m.ins
-        self.b_new.setEnabled(b and n); self.b_drum.setEnabled(b and n); self.b_pno.setEnabled(b and n); self.b_even.setEnabled(b and bool(i and i.zones and not i.drum)); self.b_del.setEnabled(b and bool(i)); self.b_exp.setEnabled(b and bool(i and i.zones)); self.b_add.setEnabled(b and n and bool(i))
+        self.b_new.setEnabled(b and n); self.b_drum.setEnabled(b and n); self.b_pno.setEnabled(b and n); self.b_even.setEnabled(b and bool(i and i.zones and not i.drum)); self.c_st.setEnabled(b and bool(i and i.zones and not i.drum and not i.rhythm)); self.b_del.setEnabled(b and bool(i)); self.b_exp.setEnabled(b and bool(i and i.zones)); self.b_add.setEnabled(b and n and bool(i))
     def refill(self):
         P, I = self.m.p, self.m.ins; sel = max(0, self.t.currentRow()); self.quiet = True; self.c.clear(); [self.c.addItem(i.name, i.id) for i in P.instruments.values()]; self.c.setCurrentIndex(self.c.findData(I.id) if I else -1); self.name.setText(I.name if I else ""); self.name.setEnabled(bool(I)); self.c.setEnabled(bool(I)); Z = I.zones if I else []; self.t.setRowCount(len(Z)); rows = []
         for i, z in enumerate(Z):
             a = P.assets[z.asset]; r = a.recipe; root = z.lo if I.rhythm or I.drum and not r.pitched else r.root; rows.append((z.lo, z.hi, z.lovel, z.hivel, root, a.name))
             for c, v in enumerate((a.name, note_name(z.lo), NAMES.get(z.lo, "Extra sound") if I.rhythm else note_name(z.hi), z.lovel, z.hivel, f"Group {z.mute}" if I.rhythm and z.mute else "" if I.rhythm else note_name(root), STYLES[r.loop_style][0])): self.t.setItem(i, c, cell(v))
         kit = bool(I and I.rhythm); self.t.setHorizontalHeaderLabels(["Sound", "Key" if kit else "Low key", "Drum" if kit else "High key", "Low velocity", "High velocity", "Mute" if kit else "Root", "Loop"]); self.kd.setVisible(kit); self.c_br.setVisible(kit); self.c_br.setChecked(bool(kit and I.bright)); self.lo.lab.setText("Key" if kit else "Low key"); [x.setVisible(not kit) for x in (self.hi, self.hi.lab)]
+        self.c_st.setChecked(bool(I and I.stereo)); self.c_st.setVisible(not kit)
+        if I: w = advice(P, I); self.c_st.setText("Stereo" if I.stereo or not w[0] else "Stereo (recommended)"); self.c_st.setToolTip(w[1] + ".\nStereo keeps left and right as two card waves: twice the space, two tones for each strength, half the notes at once.")
         self.v.kit = kit; sel = min(sel, len(Z) - 1); self.v.set(rows, sel); self.quiet = False
         if sel >= 0: self.t.selectRow(sel)
         self._fields(); pr = P.map_problems(I) if I else []
@@ -778,8 +782,17 @@ class MapPage(QWidget):
         for g in G:
             n = "Drum kit" if drum else "Instrument" if len(G) == 1 else (NOTE_TAIL.sub("", g[0].name).strip(" -_") or "Instrument"); taken = {i.name for i in P.instruments.values()}; k = 1; nm = n if len(G) > 1 else f"{n} 1"
             while nm in taken: k += 1; nm = f"{n} {k}"
-            I = Instrument(uuid.uuid4().hex[:12], nm, P.auto_map([a.id for a in g], drum), drum); I.card_name = card_title(nm, used) if len(G) > 1 else ""; P.instruments[I.id] = I; first = first or I
+            I = Instrument(uuid.uuid4().hex[:12], nm, P.auto_map([a.id for a in g], drum), drum); I.card_name = card_title(nm, used) if len(G) > 1 else ""; I.stereo = not drum and advice(P, I)[0] and all(a.channels < 2 or a.recipe.channels == "keep" for a in g); P.instruments[I.id] = I; first = first or I
         self.m.ins = first; self.m.targets.button(3).setChecked(True); self.m.changed(); self.m.say(f"Mapped {len(ids)} sound{'s' * (len(ids) != 1)}" + (f" as {len(G)} instruments, because they are different sounds on the same note" if len(G) > 1 else "") + (f"; left out {len(un)} unpitched" if un and not drum else ""))
+    def stereo(self, on): self.make_stereo([self.m.ins], bool(on))
+    def make_stereo(self, L, on):
+        P = self.m.p; ids = [i.id for i in L]; self.c_st.setChecked(L[0].stereo if self.m.ins in L else self.c_st.isChecked())
+        def done(made):
+            self.m.checkpoint(); I = [P.instruments[k] for k in ids if k in P.instruments]; full = []
+            for n, i in enumerate(I): full += switch(P, i, on, made if not n else None)
+            bad = [P.assets[k].name for k, (r, s) in made.items() if s == "review" and k in P.assets]; self.m.changed(); self.m.wave.reload(True); who = I[0].name if len(I) == 1 else f"{len(I)} instruments"
+            t = f"{who} now stereo: left and right are separate waves, played by paired tones" if on else f"{who} now mono"; t += f". No room for a pair in: {', '.join(full[:3])}. Set those up by hand" if full else ""; t += f". Listen to the loop of: {', '.join(bad[:3])}{' and more' if len(bad) > 3 else ''}" if bad else ""; self.m.say(t, WARN if full or bad else MINT)
+        self.m.run(lambda j: prepare(P, L, on, j.progress), done, "Checking both sides" if on else "Checking in mono", fail=lambda e: self.m.say("Cancelled", WARN) if isinstance(e, InterruptedError) else self.m.error("Stereo could not be changed", e), exclusive=True)
     def _bright(self, v): self.m.checkpoint(); self.m.ins.bright = bool(v); self.m.changed(False)
     def _drum(self):
         z, k = self._z(), self.d_key.currentData()
@@ -818,8 +831,8 @@ class MapPage(QWidget):
             for a in r["assets"]: P.assets[a.id] = a
             P.instruments[r["instrument"].id] = r["instrument"]; self.m.ins = r["instrument"]; room = len(P.patches) < 128
             if room: P.patches[r["patch"].id] = r["patch"]; self.m.pat.cur = r["patch"]
-            self.last = r; self.m.targets.button(3).setChecked(True); self.m.cur = P.assets.get(self.m.cur.id) if self.m.cur else None; self.m.changed(); self.m.wave.reload(True); n = len(r["assets"]); t = f"Piano ready: {n} sound{'s' * (n != 1)}, " + (f"{r['real_layers']} recorded velocity layers" if r["real_layers"] > 1 else "3 velocity tones from one strength") + (f", {len(r['oneshot'])} without a loop" if r["oneshot"] else "") + ("" if room else ", no patch because the project has 128")
-            e = r["even"]; g = e["gaps"]; t += f". Evened: volume differences {e['volume'][0]:.1f} to {e['volume'][1]:.1f} dB" if e["volume"][0] > e["volume"][1] + .1 else ""
+            self.last = r; self.m.targets.button(3).setChecked(True); self.m.cur = P.assets.get(self.m.cur.id) if self.m.cur else None; self.m.changed(); self.m.wave.reload(True); n = len(r["assets"]); t = f"Piano ready: {n} sound{'s' * (n != 1)}, " + (f"{r['real_layers']} recorded velocity layers" if r["real_layers"] > 1 else f"{2 if r['stereo'] else 3} velocity levels from one strength") + (f", {len(r['oneshot'])} without a loop" if r["oneshot"] else "") + ("" if room else ", no patch because the project has 128")
+            e = r["even"]; g = e["gaps"]; t += (". Stereo, so left and right each get a tone" if r["stereo"] else ". Mono: " + r["stereo_why"][:1].lower() + r["stereo_why"][1:] if any(a.channels > 1 for a in r["assets"]) else ""); t += f". Evened: volume differences {e['volume'][0]:.1f} to {e['volume'][1]:.1f} dB" if e["volume"][0] > e["volume"][1] + .1 else ""
             more = ([f"wide key gaps, see Even out"] if g else []) + ([f"used {r['notes']} of {r['found']} notes, the most one card wave holds"] if r["found"] > r["notes"] else []) + ([f"left out {', '.join(r['skipped'][:3])}"] if r["skipped"] else []) + ([f"root taken from the name: {', '.join(r['fixed'][:3])}"] if r["fixed"] else []) + (["only 4 layers fit in a patch"] if r["real_layers"] > 4 else []); self.m.say(t + ("; " + "; ".join(more) if more else ""), WARN if r["skipped"] or r["real_layers"] > 4 or g else MINT)
         self.m.run(lambda j: setup(P, ids, f"Piano {k}", 3, j.progress), done, "Setting up the piano", fail=lambda e: self.m.say("Cancelled", WARN) if isinstance(e, InterruptedError) else self.m.error("The piano could not be set up", e), exclusive=True)
     def add(self):

@@ -8,10 +8,11 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import *
 from ..analysis import note_name
 from ..card import CardError
-from ..card.build import card_layers, options, card_name, short_name
+from ..card.build import card_waves, options, wave_name
 from ..package import export_package, finished_kits, finished_patches, plan_use, write_bank, write_single
 from ..patch import efx, syx
-from ..patch.model import BUILT_IN, OFFICIAL, Patch, from_instrument, make_layers, resolve
+from ..stereo import RIGHT
+from ..patch.model import BUILT_IN, OFFICIAL, Patch, from_instrument, make_layers, partner, resolve
 from ..patch.params import COMMON, TONE, C, T, get, put, blank_tone, problems
 from ..patch.profiles import BUILT, PROFILES
 from ..project import safe_name
@@ -220,7 +221,7 @@ class PatchPage(QWidget):
         if q.links[t]:
             n = next((x for l, x in self._links() if l == q.links[t]), None); return f"Card: {n}" if n else "Missing from the card"
         g, i, w = (q.t(t, k) for k in ("group", "group_id", "wave")); known = WAVES.get((g, i), (None,))[0] or (BUILT[i][0] if g == 2 and i in self.prof.built_in else f"{('Internal', 'PCM card', 'Board')[g]} {i},"); nm = self.m.wave_names.get(f"{g}:{i}", []); return f"{known} {w + 1:03d}" + (f"  {nm[w]}" if w < len(nm) else "")
-    def _links(self): return [([i.id, n], short_name(self.m.p.assets[L[n][2][0].asset].name) if i.rhythm else card_name(i, f" v{n + 1}" if len(L) > 1 else "")) for i in self.m.p.instruments.values() if i.on_card and i.zones for L in [card_layers(i)] for n in range(len(L))]
+    def _links(self): return [([i.id, w[0]], wave_name(self.m.p, i, w, len(L))) for i in self.m.p.instruments.values() if i.on_card and i.zones for L in [card_waves(i)] for w in L]
     def _values(self):
         q = self.cur; self.quiet = True
         for t in range(4):
@@ -283,7 +284,8 @@ class PatchPage(QWidget):
                 keys = [k for part in SECTIONS[s] for k in part if k != "_wave"] + (["group", "group_id", "wave"] if s == "Wave" else []); q.tone(x, **{k: q.t(t, k) for k in keys})
                 if s == "Wave": q.links[x] = copy.copy(q.links[t])
         self._change(f); self.m.say(f"Copied {s or 'everything'} from tone {t + 1} to the other tones")
-    def layers(self, t, n): self._change(lambda q: make_layers(q, t, n)); self.m.say(f"Tones 1-{n} now switch by velocity: darker and quieter when played softly. Undo brings the old tones back.")
+    def layers(self, t, n):
+        two = partner(self.cur, t) is not None; self._change(lambda q: make_layers(q, t, n)); self.m.say(f"{'Two stereo pairs' if two else f'Tones 1-{n}'} now switch by velocity: darker and quieter when played softly. Undo brings the old tones back.")
     def init(self, t): self._change(lambda q: self._put(q, t, blank_tone(), None)); self.m.say(f"Tone {t + 1} is back to its starting settings")
     def browse(self, t):
         if self.dlg: self.dlg.close()
@@ -294,21 +296,22 @@ class PatchPage(QWidget):
     def audio_zones(self):
         """What the keyboard plays here: the dry card waves of the tones that sound, within their key and velocity ranges."""
         P = self.m.p; out = []
-        def layer(l): i = P.instruments.get(l[0]); L = card_layers(i) if i else []; return (L[l[1]][2], i.drum) if l[1] < len(L) else ([], False)
-        if self.hear: z, d = layer(self.hear); return [(x.lo, x.hi, 1, 127, x.asset, d) for x in z]
+        def layer(l): i = P.instruments.get(l[0]); w = next((w for w in card_waves(i) if w[0] == l[1]), None) if i else None; return (w[3], i.drum, w[4]) if w else ([], False, "")
+        if self.hear: z, d, s = layer(self.hear); return [(x.lo, x.hi, 1, 127, x.asset, d, s, 0) for x in z]
         if not self.cur: return out
         t = self.sounding()[1]
         for n, l in enumerate(self.cur.links):
             if l and t[n][0]:
-                z, d = layer(l); a, b, v, w = (self.cur.t(n, k) for k in ("key_lo", "key_hi", "vel_lo", "vel_hi"))
-                out += [(max(x.lo, a), min(x.hi, b), max(1, v), w, x.asset, d) for x in z if max(x.lo, a) <= min(x.hi, b)]
+                z, d, s = layer(l); pan = self.cur.t(n, "tone_pan") if s else 64; a, b, v, w = (self.cur.t(n, k) for k in ("key_lo", "key_hi", "vel_lo", "vel_hi"))
+                out += [(max(x.lo, a), min(x.hi, b), max(1, v), w, x.asset, d, s, max(-1, (pan - 64) / 63)) for x in z if max(x.lo, a) <= min(x.hi, b)]
         return out
     def audio_changed(self):
         if self.m.stack.currentWidget() is self and self.audio_zones() != self._sig: self._sig = self.audio_zones(); self.m.audition()
     def set_wave(self, t, link=None, group=0, board=1, wave=0):
         def f(q):
             for x in self._targets(t):
-                q.links[x] = link; q.tone(x, on=1)
+                q.links[x] = link; q.tone(x, on=1); i = self.m.p.instruments.get(link[0]) if link else None
+                if i and i.stereo and not i.rhythm: q.tone(x, tone_pan=127 if link[1] >= RIGHT else 0)
                 if link is None: q.tone(x, group=group, group_id=board, wave=wave)
         self._change(f)
 

@@ -59,11 +59,13 @@ def kind_of(p, ins):
 
 
 def from_instrument(p, ins, number):
-    """One patch per instrument: each velocity layer gets its own tone (first four)."""
-    from ..card.build import card_layers
+    """One patch per instrument: each velocity layer gets its own tone (first four), or a left and right pair."""
+    from ..card.build import card_layers, card_waves
     q = Patch.new(ins.card_name or ins.name); com, ton = TEMPLATES[kind_of(p, ins)]; q.set(**com)
     L = card_layers(ins)
-    for i, (lo, hi, _) in enumerate(L[:4]): q.tone(i, on=1, group=2, group_id=number, vel_lo=lo, vel_hi=hi, **ton); q.links[i] = [ins.id, i]
+    for i, (key, lo, hi, _, side, _) in enumerate(card_waves(ins)[:4]):
+        q.tone(i, on=1, group=2, group_id=number, vel_lo=lo, vel_hi=hi, **ton); q.links[i] = [ins.id, key]
+        if side: q.tone(i, tone_pan=0 if side == "left" else 127, out=0)      # straight to the mix: an insert effect can merge the sides
     if any(p.assets[z.asset].recipe.tail for z in ins.zones if z.asset in p.assets): fade_out(q)
     return q, len(L)
 
@@ -78,13 +80,27 @@ def fade_out(q):
 SPLITS = {2: (1, 80), 3: (1, 51, 96), 4: (1, 41, 76, 106)}
 
 
+def partner(q, t):
+    """The tone holding the other side of a stereo wave, if any."""
+    from ..stereo import RIGHT
+    l = q.links[t]; want = l and [l[0], l[1] - RIGHT if l[1] >= RIGHT else l[1] + RIGHT]; return next((i for i in range(4) if want and q.links[i] == want and q.tones[i][0]), None)
+
+
 def make_layers(q, t, n):
     """Spread tone t over n tones by velocity: the same wave, darker and quieter when played softly."""
+    m = partner(q, t)
+    if m is not None:                    # a stereo pair: two strengths of two sides fill the patch
+        a, b = sorted((t, m), key=lambda i: q.links[i][1]); S = [(list(q.tones[i]), list(q.links[i])) for i in (a, b)]; lo = SPLITS[2]; top, lev = get(S[0][0], T["cutoff"]), get(S[0][0], T["tone_level"])
+        for i in range(4):
+            k = 1 - i // 2; q.tones[i], q.links[i] = list(S[i % 2][0]), list(S[i % 2][1])
+            q.tone(i, on=1, vel_lo=lo[1 - k], vel_hi=127 if not k else lo[1] - 1, filter=1, cutoff=max(30, round(max(top, 100) - 45 * k)), cutoff_kf=8, tone_level=max(1, round(lev - 18 * k)))
+        return 2
     lo = SPLITS[n]; src, link = list(q.tones[t]), q.links[t]; top = get(src, T["cutoff"]); lev = get(src, T["tone_level"])
     for i in range(4):
         if i >= n: q.tone(i, on=0); continue
         k = (n - 1 - i) / (n - 1); q.tones[i] = list(src); q.links[i] = list(link) if link else None
         q.tone(i, on=1, vel_lo=lo[i], vel_hi=lo[i + 1] - 1 if i + 1 < n else 127, filter=1, cutoff=max(30, round(max(top, 100) - 45 * k)), cutoff_kf=8, tone_level=max(1, round(lev - 18 * k)))
+    return n
 
 
 def resolve(patch: Patch, use, number):

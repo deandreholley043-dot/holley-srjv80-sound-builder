@@ -7,6 +7,7 @@ from PySide6.QtWidgets import *
 from ..card import build, plan, CardError, Issue, image, reader
 from ..card.build import options
 from ..project import safe_name
+from ..stereo import advice
 from .theme import DEEP, ERR, LINE, MINT, MUTED, PANEL, PRIMARY, TEXT, WARN
 from .widgets import _small
 
@@ -33,8 +34,8 @@ class CardPage(QWidget):
         self.b_build = button("Build BIN…", self.build, True, "Makes the 8 MB card image. It is saved only if every check passes."); self.b_prev = button("Preview card", self.preview, tip="Builds in memory, then plays the decoded card sounds on the keyboard"); self.b_open = button("Open BIN…", self.open, tip="Look inside a card image and play its waves")
         self.bright = QCheckBox("Brighten for the synth"); self.bright.setToolTip("Roland's playback softens highs, by about 4 dB at 8 kHz. This boosts them beforehand to compensate.\nNot proven on hardware yet, so compare both on a real card."); self.bright.clicked.connect(self._bright)
         self.pats = QCheckBox("Store patches on the card (experimental)"); self.pats.setToolTip("Also writes your XP-30 patches into the card's own patch table, like Roland's boards.\nThe format is well documented by others but untested on an XP-30. The SYX bank stays the main copy."); self.pats.clicked.connect(self._pats)
-        V.addLayout(row(self.b_build, self.b_prev, self.b_open, self.bright, self.pats)); self.cap = CapacityView(); self.l_cap = label("", None, True); V.addWidget(card(self.l_cap, self.cap))
-        self.t = table(["On card", "Instrument", "Name on card", "Zones"], 1); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.setAccessibleName("Instruments for the card"); self.t.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed); self.t.itemChanged.connect(self._edited)
+        self.b_st = button("Stereo where it helps", self.stereo, tip="Measures every instrument and keeps left and right only where they really differ. Uses twice the space for those."); V.addLayout(row(self.b_build, self.b_prev, self.b_open, self.b_st, self.bright, self.pats)); self.cap = CapacityView(); self.l_cap = label("", None, True); V.addWidget(card(self.l_cap, self.cap))
+        self.t = table(["On card", "Instrument", "Name on card", "Zones", "Sides"], 1); self.t.setSelectionMode(QAbstractItemView.SingleSelection); self.t.setAccessibleName("Instruments for the card"); self.t.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed); self.t.itemChanged.connect(self._edited)
         self.w = table(["No.", "Wave", "Velocity", "Sounds"], 3); self.w.setSelectionMode(QAbstractItemView.SingleSelection); self.w.setAccessibleName("Waves on the card"); self.w.itemSelectionChanged.connect(self._wave); self.l_w = label("Card preview", "h"); self.l_w2 = label("", "muted", True)
         L = QWidget(); a = QVBoxLayout(L); a.setContentsMargins(0, 0, 0, 0); a.addWidget(label("Instruments", "h")); a.addWidget(self.t, 1); R = QWidget(); a = QVBoxLayout(R); a.setContentsMargins(0, 0, 0, 0); a.addWidget(self.l_w); a.addWidget(self.l_w2); a.addWidget(self.w, 1)
         s = QHBoxLayout(); s.setSpacing(14); s.addWidget(L, 1); s.addWidget(R, 1); V.addLayout(s, 3)
@@ -42,14 +43,14 @@ class CardPage(QWidget):
         self.timer = QTimer(self, singleShot=True, interval=350, timeout=self.check); self._messages([]); self._waves()
 
     def opts(self): return options(self.m.p)
-    def enable(self, b): n = any(i.on_card for i in self.m.p.instruments.values()); self.b_build.setEnabled(b and n); self.b_prev.setEnabled(b and n); self.b_open.setEnabled(b); self.t.setEnabled(b); self.bright.setEnabled(b); self.pats.setEnabled(b)
+    def enable(self, b): n = any(i.on_card for i in self.m.p.instruments.values()); self.b_build.setEnabled(b and n); self.b_prev.setEnabled(b and n); self.b_open.setEnabled(b); self.t.setEnabled(b); self.b_st.setEnabled(b and n); self.bright.setEnabled(b); self.pats.setEnabled(b)
 
     def refill(self):
         """Called after any project change."""
         self.stale = self.card is not None; self.quiet = True; P = self.m.p; self.bright.setChecked(bool(P.settings.get("card_brighten"))); self.pats.setChecked(bool(P.settings.get("card_patches"))); I = list(P.instruments.values()); self.t.setRowCount(len(I)); from ..card.build import card_name
         for r, i in enumerate(I):
             c = QTableWidgetItem(); c.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable); c.setCheckState(Qt.Checked if i.on_card else Qt.Unchecked); c.setData(Qt.UserRole, i.id); self.t.setItem(r, 0, c)
-            for k, v in ((1, i.name), (3, str(len(i.zones)))): c = QTableWidgetItem(v); c.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable); self.t.setItem(r, k, c)
+            for k, v in ((1, i.name), (3, str(len(i.zones))), (4, "Stereo" if i.stereo and not i.rhythm else "Mono")): c = QTableWidgetItem(v); c.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable); self.t.setItem(r, k, c)
             c = QTableWidgetItem(card_name(i)); c.setToolTip("Double-click to change. Up to 12 plain characters."); self.t.setItem(r, 2, c)
         self.quiet = False; self._waves_label(); self.enable(self.m.busy is None)
         if self.m.stack.currentWidget() is self: self.timer.start()
@@ -69,6 +70,11 @@ class CardPage(QWidget):
     def _bright(self, v): self.m.p.settings["card_brighten"] = bool(v); self.m.t_save.start(); self.stale = self.card is not None; self._waves_label(); self.timer.start()
 
     def _pats(self, v): self.m.p.settings["card_patches"] = bool(v); self.m.t_save.start(); self.stale = self.card is not None; self._waves_label(); self.timer.start()
+
+    def stereo(self):
+        P = self.m.p; I = [i for i in P.instruments.values() if i.on_card and i.zones and not i.rhythm and not i.stereo]; L = [i for i in I if advice(P, i)[0]]
+        if L: self.m.map.make_stereo(L, True)
+        else: self.m.say("Nothing to change: no other instrument on the card gains from stereo. Hover over Stereo on the mapping page to see why.")
 
     # ---- checking
     def check(self):
